@@ -2,9 +2,9 @@ services:
   binario:
     build: .
     ports:
-      - "${PORT:-8420}:8420"
+      - "${PORT:-80}:80"
     environment:
-      PORT: "8420"
+      PORT: "80"
       ITALIAN_HOST: "0.0.0.0"
       ITALIAN_ALLOWED_HOSTS: "${ITALIAN_ALLOWED_HOSTS:-*}"
       ITALIAN_OLLAMA_URL: "${ITALIAN_OLLAMA_URL:-http://host.docker.internal:11434}"

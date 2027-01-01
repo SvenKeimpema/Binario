@@ -12,7 +12,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PYTHONUNBUFFERED=1 \
     ITALIAN_HOST=0.0.0.0 \
-    PORT=8420 \
+    PORT=80 \
     ITALIAN_ALLOWED_HOSTS=* \
     ITALIAN_DB=/app/data/progress.db \
     ITALIAN_MODELS_DIR=/app/models
@@ -31,7 +31,7 @@ RUN mkdir -p /app/data /app/models
 ARG DOWNLOAD_MODELS=false
 RUN if [ "$DOWNLOAD_MODELS" = "true" ]; then uv run --no-sync python scripts/download_models.py; fi
 
-EXPOSE 8420
+EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/api/course" >/dev/null || exit 1
