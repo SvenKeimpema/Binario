@@ -1,4 +1,5 @@
 import { speak, stopSpeaking } from './audio.js';
+import { similarItalian, similarMeanings } from './similar.js';
 import { checkTyped, compareSpeech, shuffle, tokens } from './text.js';
 import {
   grammarBlocks,
@@ -657,17 +658,17 @@ export function runQuestions(root, questions, {
 }
 
 export function choiceQuestion(word, pool) {
-  const others = shuffle([...new Set(pool.map((w) => w.en))].filter((en) => en !== word.en)).slice(0, 3);
+  const others = similarMeanings(word, pool);
   return { type: 'choice', ...word, options: shuffle([word.en, ...others]) };
 }
 
 export function choiceItQuestion(word, pool) {
-  const others = shuffle([...new Set(pool.map((w) => w.it))].filter((it) => it !== word.it)).slice(0, 3);
+  const others = similarItalian(word, pool);
   return { type: 'choice_it', ...word, options: shuffle([word.it, ...others]) };
 }
 
 export function listenQuestion(word, pool) {
-  const others = shuffle([...new Set(pool.map((w) => w.en))].filter((en) => en !== word.en)).slice(0, 3);
+  const others = similarMeanings(word, pool);
   return { type: 'listen_choice', ...word, options: shuffle([word.en, ...others]) };
 }
 
