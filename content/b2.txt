@@ -1,0 +1,382 @@
+## Se avessi tempo | Hypothetical situations
+grammar: Congiuntivo imperfetto and unreal conditions
+- parlare: parla**ssi**, parla**ssi**, parla**sse**, parla**ssimo**, parla**ste**, parla**ssero**
+- essere: **fossi, fosse, fossimo, foste, fossero**; fare: **facessi**; dare: **dessi**; stare: **stessi**
+Unreal or unlikely: **se + congiuntivo imperfetto**, then the **condizionale**.
+- *Se **avessi** tempo, **viaggerei** di più.*
+Never put the conditional after *se* here. Also use it after a past main verb: *Pensavo che **fosse** tardi*; and in wishes: *Magari **fosse** vero!*
+words:
+l'ipotesi = hypothesis
+l'eredità = inheritance
+la ricchezza = wealth
+il potere = power
+la libertà = freedom
+rinunciare = to give up
+immaginare = to imagine
+realizzare = to achieve, to carry out
+il rimpianto = regret
+l'opportunità = opportunity
+improbabile = unlikely
+altrimenti = otherwise
+persino = even
+qualora = should, in the event that
+phrases:
+Se fossi ricco, girerei il mondo. = If I were rich, I would travel the world.
+Che cosa faresti se vincessi alla lotteria? = What would you do if you won the lottery?
+Magari potessi venire con voi! = If only I could come with you!
+Pensavo che tu lo sapessi. = I thought you knew.
+Se dipendesse da me, accetterei. = If it were up to me, I would accept.
+Vorrei che tutti fossero qui. = I wish everyone were here.
+drills:
+Se io [avessi] più tempo, leggerei di più. = If I had more time, I would read more. (avere)
+Se tu [fossi] al mio posto, che faresti? = If you were in my place, what would you do? (essere)
+Se vincessi alla lotteria, [comprerei] una casa. = If I won the lottery, I'd buy a house. (comprare, io)
+Pensavo che Marco [abitasse] a Torino. = I thought Marco lived in Turin. (abitare)
+Vorrei che voi [veniste] con noi. = I'd like you (all) to come with us. (venire)
+Se loro [potessero], partirebbero domani. = If they could, they would leave tomorrow. (potere)
+chat: Ludovica | Play the "what if" game with Ludovica. | You are Ludovica, a philosophy student who loves thought experiments. Ask playful and increasingly deep "what would you do if" questions.
+
+## Credo che sia partito | Speculating about the past
+grammar: Congiuntivo passato
+When the main verb is present and the other action is already past, use **abbia** or **sia** + participle.
+- *Penso che Luca **abbia** già **mangiato**.*
+- *Temo che **siano partiti**.*
+Compare *Penso che **arrivi*** (is arriving, will arrive) and *Penso che **sia arrivato*** (has arrived).
+Common triggers: *è possibile che, è un peccato che, sono contento che, dubito che, può darsi che*.
+words:
+temere = to fear
+dubitare = to doubt
+sospettare = to suspect
+il sospetto = suspicion
+la prova = proof, test, rehearsal
+il testimone = witness
+colpevole = guilty
+innocente = innocent
+può darsi = it may be, perhaps
+probabilmente = probably
+è un peccato = it's a pity, it's a shame
+sparire = to disappear
+nascondere = to hide
+risolvere = to solve
+phrases:
+Può darsi che abbiano perso il treno. = They may have missed the train.
+Sono contento che tu sia venuto. = I'm glad you came.
+Dubito che abbia detto la verità. = I doubt he told the truth.
+È un peccato che non ci siamo visti. = It's a pity we didn't see each other.
+Non credo che sia stato lui. = I don't think it was him.
+Temo che sia successo qualcosa. = I'm afraid something has happened.
+drills:
+Penso che Anna [sia] già partita. = I think Anna has already left. (essere)
+Dubito che loro [abbiano] capito. = I doubt they have understood. (avere)
+Sono felice che tu [abbia] trovato lavoro. = I'm happy you've found a job. (avere)
+È possibile che i ragazzi si siano [persi]. = It's possible the boys got lost. (perdersi)
+Credo che voi [abbiate] ragione. = I think you (all) are right. (avere)
+Temo che il museo [sia] stato chiuso. = I fear the museum has been closed. (essere)
+chat: Ispettrice Moretti | A painting has vanished. Work out what may have happened. | You are Ispettrice Moretti. A painting has disappeared from a villa and the learner is your consultant. Reveal clues one at a time and ask for their theories.
+
+## Benché sia difficile | Complex arguments
+grammar: Conjunctions that need the subjunctive
+- **benché, sebbene, nonostante** (although): *Benché **sia** stanco, esco.*
+- **affinché, perché** (so that): *Parlo piano affinché tu **capisca**.*
+- **a meno che non** (unless): *Vengo, a meno che non **piova**.*
+- **purché, a condizione che** (provided that)
+- **prima che** (before), **senza che** (without)
+**Anche se** (even though) takes the normal indicative: *Anche se **sono** stanco, esco.*
+words:
+benché = although
+affinché = so that
+purché = provided that, as long as
+a meno che = unless
+nonostante = despite, although
+anche se = even though, even if
+il vantaggio = advantage
+lo svantaggio = disadvantage
+sostenere = to maintain, to support
+dimostrare = to demonstrate, to prove
+convincere = to convince
+il punto di vista = point of view
+la conseguenza = consequence
+raggiungere = to reach, to achieve
+phrases:
+Benché sia tardi, voglio finire. = Although it's late, I want to finish.
+Vengo anch'io, purché non piova. = I'm coming too, as long as it doesn't rain.
+Usciamo prima che chiudano i negozi. = Let's go out before the shops close.
+È uscito senza che nessuno lo vedesse. = He left without anyone seeing him.
+Anche se costa molto, ne vale la pena. = Even though it costs a lot, it's worth it.
+Dal mio punto di vista, è un errore. = From my point of view, it's a mistake.
+drills:
+Benché [sia] ricco, non è felice. = Although he is rich, he isn't happy. (essere)
+Te lo spiego affinché tu [capisca]. = I'm explaining it so that you understand. (capire)
+Partiamo prima che [faccia] buio. = Let's leave before it gets dark. (fare)
+Anche se [è] tardi, resto qui. = Even though it's late, I'm staying here. (essere)
+Ti aiuto, purché tu mi [dica] la verità. = I'll help you provided you tell me the truth. (dire)
+Usciremo, a meno che non [piova]. = We'll go out unless it rains. (piovere)
+chat: Professor Rinaldi | Defend your position in a university debate on remote work. | You are Professor Rinaldi, moderating a debate on remote work. Take the opposite side to the learner, ask for reasons and point out weak arguments.
+
+## È stato deciso | News and politics
+grammar: The passive: essere, venire, andare
+**Essere** + participle works in every tense: *La legge **è stata approvata**.*
+**Venire** + participle stresses the action, in simple tenses only: *Il pane **viene fatto** ogni giorno.*
+**Andare** + participle means it must be done: *Il modulo **va compilato**.*
+Name the doer with **da**: *scritto **da** Calvino*. The participle always agrees.
+**Si** can also be passive: *Si accettano carte di credito.*
+words:
+il governo = government
+la legge = law
+le elezioni = elections
+il cittadino = citizen
+il voto = vote, grade
+la notizia falsa = fake news story
+lo sciopero = strike
+la tassa = tax
+i diritti = rights
+approvare = to approve, to pass
+vietare = to forbid, to ban
+aumentare = to increase
+diminuire = to decrease
+il sondaggio = poll, survey
+phrases:
+La legge è stata approvata ieri. = The law was passed yesterday.
+Lo sciopero è stato annunciato dai sindacati. = The strike was announced by the unions.
+Questo modulo va compilato in stampatello. = This form must be filled in in block capitals.
+Il giornale viene letto da milioni di persone. = The newspaper is read by millions of people.
+Secondo un sondaggio, i prezzi aumenteranno. = According to a poll, prices will rise.
+Non è stata ancora presa una decisione. = A decision has not been made yet.
+drills:
+Il libro è [stato] scritto da Eco. = The book was written by Eco. (essere)
+La pasta [viene] fatta a mano. = The pasta is made by hand. (venire)
+Il lavoro [va] finito oggi. = The work must be finished today. (andare)
+Le case sono state [costruite] nel 1900. = The houses were built in 1900. (costruire)
+Il film è stato girato [da] Fellini. = The film was shot by Fellini.
+I risultati verranno [pubblicati] domani. = The results will be published tomorrow. (pubblicare)
+chat: Radio Italia | Be the studio guest on a radio programme about this week's big topic. | You are the presenter of a radio discussion programme. Use Lei. The learner is your guest. Pick public transport, housing or tourism, and interview them about it. Stay balanced.
+
+## Se l'avessi saputo | Regrets
+grammar: Congiuntivo trapassato and the past that never was
+For something that didn't happen: **se + avessi / fossi + participle**, then **avrei / sarei + participle**.
+- *Se **avessi studiato**, **avrei superato** l'esame.*
+- *Se **fossi partito** prima, **sarei arrivato** in tempo.*
+Mix the times if the result is now: *Se avessi studiato, ora **avrei** un lavoro.*
+Regrets: *Magari l'**avessi saputo**! Come se non **fosse successo** niente.*
+words:
+pentirsi = to regret, to repent
+l'errore = mistake, error
+la colpa = fault, blame
+rimproverare = to reproach, to scold
+perdonare = to forgive
+il perdono = forgiveness
+deludere = to disappoint
+la delusione = disappointment
+il fallimento = failure, bankruptcy
+il successo = success
+l'occasione = occasion, chance, bargain
+a causa di = because of
+grazie a = thanks to
+ormai è tardi = it's too late now
+phrases:
+Se l'avessi saputo, sarei venuto prima. = If I had known, I would have come earlier.
+Non avrei mai dovuto dirlo. = I should never have said it.
+Se avessi preso il treno, saresti già qui. = If you had taken the train, you'd already be here.
+Si comporta come se non fosse successo niente. = He behaves as if nothing had happened.
+Avremmo potuto fare di più. = We could have done more.
+Mi pento di non averti ascoltato. = I regret not listening to you.
+drills:
+Se io [avessi] studiato, avrei superato l'esame. = If I had studied, I would have passed the exam. (avere)
+Se tu fossi venuto, ti [saresti] divertito. = If you had come, you would have had fun. (essere)
+Se avessimo saputo, vi [avremmo] aiutato. = If we had known, we would have helped you. (avere)
+Se lei [fosse] partita prima, sarebbe arrivata in tempo. = If she had left earlier, she'd have arrived in time. (essere)
+Se avessi mangiato, ora non [avrei] fame. = If I had eaten, I wouldn't be hungry now. (avere)
+Parla come se [avesse] visto un fantasma. = He talks as if he had seen a ghost. (avere)
+chat: Tommaso | Look back on the choices that changed your lives. | You are Tommaso, an old school friend met again after ten years. Talk about choices, missed chances and how things could have gone. Be warm and thoughtful.
+
+## Mi ha detto che... | Reporting what was said
+grammar: Discorso indiretto
+When the main verb is past, the tenses shift back.
+- present → imperfetto: «Sono stanco» → *Ha detto che **era** stanco.*
+- passato prossimo → trapassato: «Ho finito» → *Ha detto che **aveva finito**.*
+- future → condizionale passato: «Verrò» → *Ha detto che **sarebbe venuto**.*
+- imperative → **di** + infinitive: «Aspetta!» → *Mi ha detto **di aspettare**.*
+Other words shift too: oggi → **quel giorno**, domani → **il giorno dopo**, qui → **lì**.
+words:
+affermare = to state, to claim
+negare = to deny
+ammettere = to admit
+confermare = to confirm
+aggiornare = to update
+il pettegolezzo = gossip
+la fonte = source
+riferire = to report, to pass on
+fraintendere = to misunderstand
+il malinteso = misunderstanding
+il giorno dopo = the next day
+il giorno prima = the day before
+la dichiarazione = statement
+la citazione = quotation
+phrases:
+Mi ha detto che era stanco. = He told me he was tired.
+Ha promesso che sarebbe tornata. = She promised she would come back.
+Mi ha chiesto se avevo tempo. = He asked me if I had time.
+Il medico mi ha detto di riposare. = The doctor told me to rest.
+Ha negato di averlo fatto. = He denied having done it.
+C'è stato un malinteso. = There has been a misunderstanding.
+drills:
+«Sono a casa.» Ha detto che [era] a casa. = He said he was at home. (essere)
+«Ho finito.» Ha detto che [aveva] finito. = He said he had finished. (avere)
+«Verrò.» Marco ha detto che sarebbe [venuto]. = Marco said he would come. (venire)
+«Aspetta!» Mi ha detto [di] aspettare. = He told me to wait.
+«Hai fame?» Mi ha chiesto [se] avevo fame. = He asked me if I was hungry.
+«Partirò domani.» Ha detto che sarebbe partito il giorno [dopo]. = He said he would leave the next day.
+chat: Carlotta | Carlotta has heard rumours about your friends. Set the record straight. | You are Carlotta, who loves harmless gossip. Ask the learner what mutual friends told them, get details a bit wrong, and let them correct you.
+
+## Pensavo che sarebbe venuto | Expectations
+grammar: Condizionale passato
+**Avrei** or **sarei** + participle has three main uses.
+- An unfulfilled wish: *Sarei venuto volentieri, ma lavoravo.*
+- The future seen from the past: *Sapevo che **avrebbe vinto**.*
+- Unconfirmed news: *Il ministro **si sarebbe dimesso**.* The minister has reportedly resigned.
+Regrets with modals: *avrei **voluto**, avrei **dovuto**, avrei **potuto*** + infinitive.
+words:
+l'aspettativa = expectation
+prevedere = to foresee, to predict
+la previsione = forecast, prediction
+sorprendere = to surprise
+aspettarsi = to expect
+avverarsi = to come true
+l'obiettivo = goal, objective
+la sfida = challenge
+affrontare = to face, to tackle
+superare = to overcome, to pass
+rimandare = to postpone
+annullare = to cancel
+addirittura = even, actually
+nel frattempo = in the meantime
+phrases:
+Pensavo che sarebbe stato più facile. = I thought it would be easier.
+Avrei voluto dirtelo prima. = I would have liked to tell you sooner.
+Non me lo sarei mai aspettato. = I would never have expected it.
+Avresti dovuto avvisarmi. = You should have warned me.
+Sapevo che ce l'avresti fatta! = I knew you would make it!
+Il concerto sarebbe stato annullato. = The concert has reportedly been cancelled.
+drills:
+Sapevo che tu [avresti] vinto. = I knew you would win. (avere)
+[Avrei] voluto vederti. = I would have liked to see you. (avere, io)
+Ha detto che [sarebbe] arrivato alle otto. = He said he'd arrive at eight. (essere)
+Noi [saremmo] venuti volentieri, ma lavoravamo. = We'd gladly have come, but we were working. (essere)
+Avresti [dovuto] chiamarmi. = You should have called me. (dovere)
+Pensavano che noi [avremmo] accettato. = They thought we would accept. (avere)
+chat: Alessandro | Interview about your biggest challenge: what you expected and what happened. | You are Alessandro, host of a podcast about personal challenges. Ask how things turned out compared with what the learner had expected.
+
+## Farsi capire | Getting things done
+grammar: Fare + infinitive, gerunds and infinitives
+**Fare** + infinitive means having something done or making someone do it: *Ho **fatto riparare** la macchina. Mi **fa ridere**.*
+**Lasciare** + infinitive means letting: *Lasciami **parlare**.*
+The **gerund** can show how, when or why: ***Sbagliando** si impara. **Essendo** stanco, sono andato a letto.*
+After a preposition, use the infinitive: *prima di **uscire**, senza **dire** niente, dopo **aver mangiato**.*
+words:
+riparare = to repair, to fix
+il guasto = fault, breakdown
+la garanzia = guarantee, warranty
+il reclamo = complaint
+il rimborso = refund
+pretendere = to demand, to expect
+ottenere = to obtain, to get
+la pazienza = patience
+la burocrazia = bureaucracy
+lo sportello = counter, service window
+la firma = signature
+il modulo = form
+scadere = to expire
+insistere = to insist
+phrases:
+Ho fatto riparare il computer. = I had the computer repaired.
+Mi hai fatto aspettare un'ora! = You made me wait an hour!
+Lasciami spiegare. = Let me explain.
+Sbagliando si impara. = You learn by making mistakes.
+Dopo aver mangiato, siamo usciti. = After eating, we went out.
+Vorrei fare un reclamo. = I'd like to make a complaint.
+drills:
+Ho fatto [tagliare] i capelli. = I had my hair cut. (tagliare)
+Questo film mi [fa] piangere. = This film makes me cry. (fare)
+[Leggendo] molto si impara. = You learn by reading a lot. (leggere)
+È uscito senza [salutare]. = He left without saying goodbye. (salutare)
+Dopo [aver] cenato, abbiamo parlato. = After having dinner, we talked. (avere)
+[Lasciami] dormire! = Let me sleep! (lasciare + mi)
+chat: Lo sportello | Your brand-new washing machine is broken. Get a refund. | You are an unhelpful but polite customer service clerk. Use Lei. The learner wants a refund for a broken washing machine. Raise obstacles, then give in to good arguments.
+
+## D'altra parte | Debate and nuance
+grammar: Connectors and register
+Good connectors make you sound fluent.
+- adding: **inoltre, per di più, non solo ... ma anche**
+- contrasting: **tuttavia, eppure, invece, d'altra parte, mentre**
+- concluding: **quindi, dunque, di conseguenza, in conclusione**
+- rephrasing: **cioè, ossia, in altre parole**
+**Invece di** + infinitive means instead of: *Invece di lamentarti, agisci.*
+In formal writing: *in merito a* (regarding), *pertanto* (therefore), *qualora* + congiuntivo.
+words:
+inoltre = moreover, furthermore
+eppure = and yet
+invece = instead, on the other hand
+quindi = so, therefore
+cioè = that is, namely
+d'altra parte = on the other hand
+di conseguenza = consequently, as a result
+lo sviluppo = development
+la ricerca = research, search
+l'inquinamento = pollution
+il cambiamento climatico = climate change
+la disoccupazione = unemployment
+sostenibile = sustainable
+trascurare = to neglect, to overlook
+phrases:
+Da una parte è utile, dall'altra è pericoloso. = On the one hand it's useful, on the other it's dangerous.
+Non solo è caro, ma è anche inutile. = Not only is it expensive, it's also useless.
+In altre parole, non funziona. = In other words, it doesn't work.
+Invece di lamentarci, troviamo una soluzione. = Instead of complaining, let's find a solution.
+È una questione più complessa di quanto sembri. = It's a more complex issue than it seems.
+In conclusione, servono più investimenti. = In conclusion, more investment is needed.
+drills:
+[Invece] di parlare, ascolta! = Instead of talking, listen!
+Non [solo] canta, ma balla anche. = Not only does he sing, he also dances.
+È tardi, [quindi] andiamo a casa. = It's late, so let's go home.
+Da una [parte] hai ragione, dall'altra no. = On the one hand you're right, on the other you're not.
+È più difficile di quanto [pensassi]. = It's harder than I thought. (pensare)
+Ha studiato molto, [eppure] non ha superato l'esame. = He studied a lot, and yet he didn't pass the exam.
+chat: Caterina | Debate climate policy with a sharp opponent. | You are Caterina, an economist and skilled debater. Discuss how to balance economic growth and the environment. Ask for nuance and use rich connectors.
+
+## In bocca al lupo! | Idioms and literature
+grammar: Passato remoto (to recognise)
+Books, history and southern speech use this tense for distant events. Learn to recognise it.
+- parlare: parl**ai**, parl**asti**, parl**ò**, parl**ammo**, parl**aste**, parl**arono**
+- essere: **fui, fosti, fu, fummo, foste, furono**; avere: **ebbi, avesti, ebbe, ... ebbero**
+- irregular: fare **feci / fece**, dire **dissi / disse**, venire **venni / venne**, nascere **nacque**, vedere **vidi / vide**, scrivere **scrisse**
+*Dante **nacque** a Firenze e **scrisse** la Divina Commedia.*
+words:
+in bocca al lupo = good luck, break a leg
+non vedere l'ora = to look forward to
+fare bella figura = to make a good impression
+avere le mani bucate = to be a spendthrift
+costare un occhio della testa = to cost a fortune
+prendere in giro = to make fun of, to tease
+essere al verde = to be broke
+il romanzo = novel
+il racconto = short story
+lo scrittore = writer
+la poesia = poetry, poem
+il secolo = century
+il personaggio = character (in a story)
+il capolavoro = masterpiece
+phrases:
+In bocca al lupo per l'esame! = Good luck with the exam!
+Non vedo l'ora di partire. = I can't wait to leave.
+Mi stai prendendo in giro? = Are you making fun of me?
+Quella borsa costa un occhio della testa. = That bag costs an arm and a leg.
+Dante nacque a Firenze nel 1265. = Dante was born in Florence in 1265.
+A fine mese sono sempre al verde. = At the end of the month I'm always broke.
+drills:
+Non vedo l'[ora] di vederti. = I can't wait to see you.
+Dante [scrisse] la Divina Commedia. = Dante wrote the Divine Comedy. (scrivere)
+Garibaldi [nacque] a Nizza. = Garibaldi was born in Nice. (nascere)
+In [bocca] al lupo! = Good luck!
+Sono al [verde], non ho un euro. = I'm broke, I don't have a euro.
+«Vieni qui», [disse] il re. = "Come here," said the king. (dire)
+chat: Italo | Discuss books, films and stories with an elderly bookseller. | You are Italo, an elderly bookseller in Trieste with a love of idioms. Use Lei. Discuss stories, use one natural idiom now and then, and ask what the learner makes of it.

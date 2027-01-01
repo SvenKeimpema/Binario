@@ -1,0 +1,381 @@
+## Ciao, piacere! | Greetings and introductions
+grammar: Essere (to be)
+Italian verbs change with the person, so you can usually drop the pronoun: *Sono Marco* is enough.
+- io **sono**, tu **sei**, lui/lei **è**
+- noi **siamo**, voi **siete**, loro **sono**
+Use **Lei** with the *è* form to be polite to one person: *Lei è di Roma?*
+To make a sentence negative, put **non** before the verb: *Non sono italiano.*
+words:
+ciao = hi, bye
+buongiorno = good morning, good day
+buonasera = good evening
+arrivederci = goodbye
+grazie = thank you, thanks
+prego = you're welcome
+per favore = please
+sì = yes
+no = no
+scusa = sorry, excuse me
+il nome = name
+l'amico = friend (male)
+l'amica = friend (female)
+italiano = Italian
+phrases:
+Ciao, come stai? = Hi, how are you?
+Sto bene, grazie. E tu? = I'm well, thanks. And you?
+Come ti chiami? = What's your name?
+Mi chiamo Anna. = My name is Anna.
+Di dove sei? = Where are you from?
+Piacere di conoscerti! = Nice to meet you!
+drills:
+Io [sono] di Milano. = I am from Milan.
+Tu [sei] italiano? = Are you Italian?
+Anna [è] un'amica. = Anna is a friend.
+Noi [siamo] di Roma. = We are from Rome.
+Voi [siete] amici? = Are you (all) friends?
+Marco [non] è italiano. = Marco is not Italian.
+chat: Giulia | Meet Giulia at a language exchange. Greet her, say who you are and where you come from. | You are Giulia, 28, from Bologna, meeting the learner for the first time at a language exchange evening.
+
+## Al bar | Ordering at a café
+grammar: A and an: un, uno, una, un'
+Every noun is masculine or feminine. Most nouns in **-o** are masculine and most in **-a** are feminine. Nouns in **-e** can be either.
+- **un** caffè, **un** amico (masculine)
+- **uno** before s + consonant, z, gn, ps: **uno** zucchero, **uno** spuntino
+- **una** birra (feminine)
+- **un'** before a feminine vowel: **un'**acqua
+Order politely with **vorrei** (I would like).
+words:
+il caffè = coffee, espresso
+il cappuccino = cappuccino
+il cornetto = croissant
+l'acqua = water
+il tè = tea
+il latte = milk
+lo zucchero = sugar
+la birra = beer
+il vino = wine
+il succo = juice
+il panino = sandwich, roll
+il conto = bill, check
+caldo = hot
+freddo = cold
+phrases:
+Vorrei un caffè, per favore. = I would like a coffee, please.
+Un cappuccino e un cornetto. = A cappuccino and a croissant.
+Quanto costa? = How much does it cost?
+Il conto, per favore. = The bill, please.
+Prendo un panino. = I'll have a sandwich.
+Altro? No, grazie, basta così. = Anything else? No thanks, that's all.
+drills:
+Vorrei [un] cappuccino. = I'd like a cappuccino.
+Prendo [una] birra. = I'll have a beer.
+Vorrei [un'] acqua naturale. = I'd like a still water.
+Vorrei [uno] spuntino. = I'd like a snack.
+[Vorrei] un tè caldo. = I would like a hot tea.
+Marco è [un] amico. = Marco is a friend.
+chat: Paolo | Order breakfast at a busy bar in Rome, then ask for the bill. | You are Paolo, a cheerful barista in Rome. Take the learner's order, ask if they want something else, and tell them the price when they ask.
+
+## Quanti anni hai? | Numbers and age
+grammar: Avere (to have)
+- io **ho**, tu **hai**, lui/lei **ha**
+- noi **abbiamo**, voi **avete**, loro **hanno**
+The **h** is silent.
+Italian uses *avere* where English uses *to be* for age and many feelings: *Ho vent'anni* (I am twenty), *ho fame* (I'm hungry), *ho sete* (I'm thirsty), *ho freddo* (I'm cold).
+words:
+uno = one
+due = two
+tre = three
+quattro = four
+cinque = five
+sei = six
+sette = seven
+otto = eight
+nove = nine
+dieci = ten
+venti = twenty
+cento = one hundred
+l'anno = year
+la fame = hunger
+la sete = thirst
+phrases:
+Quanti anni hai? = How old are you?
+Ho trentadue anni. = I am thirty-two years old.
+Ho fame e sete. = I'm hungry and thirsty.
+Qual è il tuo numero di telefono? = What is your phone number?
+Abbiamo due biglietti. = We have two tickets.
+Oggi è il mio compleanno. = Today is my birthday.
+drills:
+Io [ho] venticinque anni. = I am twenty-five.
+Tu [hai] fame? = Are you hungry?
+Luca [ha] un fratello. = Luca has a brother.
+Noi [abbiamo] tempo. = We have time.
+Voi [avete] un tavolo? = Do you (all) have a table?
+Loro [hanno] sete. = They are thirsty.
+chat: Matteo | Matteo is planning a birthday party. Talk about ages, dates and numbers of guests. | You are Matteo, planning a small birthday party with the learner. Ask about ages and how many people, drinks and pizzas you need.
+
+## La mia famiglia | Family
+grammar: My, your, his: possessives
+Possessives agree with the thing owned, not with the owner, and normally take an article.
+- **il mio** amico, **la mia** casa, **i miei** amici, **le mie** amiche
+- **il tuo**, **la tua**, **i tuoi**, **le tue**
+- **il suo / la sua** means both his and her
+Drop the article with one close relative: **mio** padre, **mia** sorella. Keep it in the plural: **i miei** fratelli. *Loro* always keeps it: *il loro padre*.
+words:
+la famiglia = family
+la madre = mother
+il padre = father
+il fratello = brother
+la sorella = sister
+il figlio = son
+la figlia = daughter
+il marito = husband
+la moglie = wife
+il nonno = grandfather
+la nonna = grandmother
+il bambino = child, little boy
+il cane = dog
+il gatto = cat
+phrases:
+Questa è mia sorella. = This is my sister.
+Mio padre si chiama Carlo. = My father is called Carlo.
+Hai fratelli o sorelle? = Do you have brothers or sisters?
+I miei nonni abitano a Napoli. = My grandparents live in Naples.
+Mia madre ha un cane. = My mother has a dog.
+La nostra famiglia è grande. = Our family is big.
+drills:
+[Mio] fratello si chiama Luca. = My brother is called Luca.
+[Mia] sorella è simpatica. = My sister is nice.
+I [miei] amici sono italiani. = My friends are Italian.
+La [tua] casa è bella. = Your house is beautiful.
+Come si chiama [tuo] padre? = What is your father called?
+Il [suo] cane è piccolo. = His dog is small.
+chat: Nonna Rosa | Nonna Rosa wants to hear all about your family. | You are Nonna Rosa, a warm and curious grandmother. Ask the learner about their family and tell them a little about yours.
+
+## La mia giornata | Daily routine and time
+grammar: Regular verbs in the present
+Remove the ending and add the one for the person.
+- **parlare**: parl**o**, parl**i**, parl**a**, parl**iamo**, parl**ate**, parl**ano**
+- **prendere**: prend**o**, prend**i**, prend**e**, prend**iamo**, prend**ete**, prend**ono**
+- **dormire**: dorm**o**, dorm**i**, dorm**e**, dorm**iamo**, dorm**ite**, dorm**ono**
+Time: *Sono le otto* (it's eight), but *È l'una* (it's one). *Alle otto* means at eight.
+words:
+la mattina = morning
+il pomeriggio = afternoon
+la sera = evening
+la notte = night
+oggi = today
+domani = tomorrow
+sempre = always
+mai = never
+lavorare = to work
+mangiare = to eat
+dormire = to sleep
+studiare = to study
+leggere = to read
+la colazione = breakfast
+phrases:
+Che ore sono? = What time is it?
+Sono le otto e mezza. = It's half past eight.
+Lavoro dalle nove alle cinque. = I work from nine to five.
+La sera leggo un libro. = In the evening I read a book.
+Faccio colazione alle sette. = I have breakfast at seven.
+Non mangio mai la carne. = I never eat meat.
+drills:
+Io [lavoro] in un ufficio. = I work in an office. (lavorare)
+Tu [parli] inglese? = Do you speak English? (parlare)
+Sara [legge] un libro. = Sara is reading a book. (leggere)
+Noi [mangiamo] alle otto. = We eat at eight. (mangiare)
+Loro [dormono] molto. = They sleep a lot. (dormire)
+[Sono] le tre. = It is three o'clock.
+chat: Luca | Compare your daily routine with your new flatmate Luca. | You are Luca, the learner's new flatmate. Find out when they wake up, work, eat and sleep, so you can share the flat well.
+
+## Al ristorante | Eating out
+grammar: The: il, lo, la, l', i, gli, le
+- masculine: **il** pane, plural **i** pani
+- before s + consonant, z, gn: **lo** gnocco, plural **gli** gnocchi
+- before a vowel: **l'**amico, plural **gli** amici
+- feminine: **la** pizza, plural **le** pizze; **l'**insalata, plural **le** insalate
+Plural endings: **-o** becomes **-i**, **-a** becomes **-e**, **-e** becomes **-i**. Words ending in an accent don't change: *due caffè*.
+words:
+il pane = bread
+la pasta = pasta
+la carne = meat
+il pesce = fish
+il pollo = chicken
+la verdura = vegetables
+la frutta = fruit
+il formaggio = cheese
+il pomodoro = tomato
+l'insalata = salad
+il dolce = dessert, cake
+il cameriere = waiter
+buono = good, tasty
+il tavolo = table
+phrases:
+Un tavolo per due, per favore. = A table for two, please.
+Che cosa mi consiglia? = What do you recommend?
+Come primo prendo gli gnocchi. = For the first course I'll have the gnocchi.
+Sono vegetariano. = I'm vegetarian.
+È tutto molto buono! = Everything is very good!
+Possiamo pagare con la carta? = Can we pay by card?
+drills:
+Prendo [gli] gnocchi. = I'll have the gnocchi.
+[La] pizza è buona. = The pizza is good.
+Dov'è [il] cameriere? = Where is the waiter?
+Vorrei [l'] insalata. = I'd like the salad.
+[Le] pizze sono pronte. = The pizzas are ready.
+[I] pomodori sono freschi. = The tomatoes are fresh.
+chat: Il cameriere | Have dinner in a trattoria in Florence. Get a table, order two courses and a drink. | You are a waiter in a small trattoria in Florence. Seat the learner, offer the menu, take the order and recommend today's special.
+
+## La casa | Home and furniture
+grammar: C'è and ci sono (there is, there are)
+- **c'è** + singular: *C'è un letto.*
+- **ci sono** + plural: *Ci sono due letti.*
+Small prepositions join with the article:
+- in + la = **nella**, in + il = **nel**
+- su + il = **sul**, su + la = **sulla**
+- a + il = **al**, di + il = **del**, da + il = **dal**
+Adjectives usually follow the noun and agree with it: *una casa grande*, *una camera piccola*.
+words:
+la casa = house, home
+la camera = room, bedroom
+la cucina = kitchen
+il bagno = bathroom
+il soggiorno = living room
+il letto = bed
+la sedia = chair
+la porta = door
+la finestra = window
+la chiave = key
+grande = big, large
+piccolo = small, little
+nuovo = new
+vecchio = old
+phrases:
+C'è un bagno in casa? = Is there a bathroom in the house?
+Ci sono due camere da letto. = There are two bedrooms.
+Il gatto è sul letto. = The cat is on the bed.
+La cucina è piccola ma bella. = The kitchen is small but nice.
+Dove sono le chiavi? = Where are the keys?
+Abito in un appartamento al terzo piano. = I live in a flat on the third floor.
+drills:
+[C'è] una sedia in cucina. = There is a chair in the kitchen.
+[Ci sono] tre finestre. = There are three windows.
+Il libro è [sul] tavolo. = The book is on the table.
+Il latte è [nel] frigorifero. = The milk is in the fridge.
+La camera è [grande]. = The room is big.
+Le chiavi sono [sulla] sedia. = The keys are on the chair.
+chat: Signora Bianchi | You are looking for a room to rent. Ask the landlady about the flat. | You are Signora Bianchi, a landlady showing a flat for rent. Use Lei. Describe the rooms when asked and find out what the learner needs.
+
+## In città | Getting around town
+grammar: Andare, venire, and places
+- **andare**: vado, vai, va, andiamo, andate, vanno
+- **venire**: vengo, vieni, viene, veniamo, venite, vengono
+Use **a** with cities (*vado a Roma*) and **in** with countries (*vado in Italia*). Use **da** for a person's place: *vado da Marco*, *vado dal medico*.
+Transport takes **in**: *in treno*, *in macchina*. But on foot is *a piedi*.
+words:
+la strada = road, street
+la stazione = station
+il treno = train
+l'autobus = bus
+la macchina = car
+il biglietto = ticket
+la piazza = square
+la chiesa = church
+l'albergo = hotel
+a destra = to the right, on the right
+a sinistra = to the left, on the left
+dritto = straight on, straight ahead
+vicino = near, close
+lontano = far
+phrases:
+Scusi, dov'è la stazione? = Excuse me, where is the station?
+Vada sempre dritto e poi a destra. = Go straight on and then right.
+È lontano da qui? = Is it far from here?
+Vado al lavoro in autobus. = I go to work by bus.
+Un biglietto per Venezia, per favore. = A ticket to Venice, please.
+A che ora parte il treno? = What time does the train leave?
+drills:
+Io [vado] a Roma. = I'm going to Rome. (andare)
+Dove [vai] stasera? = Where are you going tonight? (andare)
+Andiamo [in] Italia. = We're going to Italy.
+Abito [a] Milano. = I live in Milan.
+Vado [dal] medico. = I'm going to the doctor's.
+[Vieni] con noi? = Are you coming with us? (venire)
+chat: Un passante | You are lost in Siena. Ask a passer-by for the way to the station and the hotel. | You are a friendly passer-by in Siena. Use Lei. Give the learner simple directions and check whether they understood.
+
+## Mi piace! | Likes and hobbies
+grammar: Mi piace, mi piacciono
+*Piacere* works backwards: the thing you like is the subject.
+- **mi piace** + singular or verb: *Mi piace la musica. Mi piace cucinare.*
+- **mi piacciono** + plural: *Mi piacciono i film.*
+- **ti** piace (you), **gli** piace (he), **le** piace (she), **ci** piace (we), **vi** piace (you all)
+Agree with **anche a me** (me too) or **neanche a me** (me neither).
+words:
+la musica = music
+il film = film, movie
+il libro = book
+il calcio = football, soccer
+la palestra = gym
+il mare = sea
+la montagna = mountain
+cucinare = to cook
+nuotare = to swim
+ballare = to dance
+ascoltare = to listen
+giocare = to play
+viaggiare = to travel
+il tempo libero = free time
+phrases:
+Che cosa ti piace fare? = What do you like doing?
+Mi piace molto la musica italiana. = I like Italian music a lot.
+Non mi piacciono i film horror. = I don't like horror films.
+Nel tempo libero gioco a calcio. = In my free time I play football.
+Preferisco il mare alla montagna. = I prefer the sea to the mountains.
+Anche a me! = Me too!
+drills:
+Mi [piace] la pizza. = I like pizza.
+Mi [piacciono] i gatti. = I like cats.
+Ti [piace] nuotare? = Do you like swimming?
+A Marco non [piacciono] i film. = Marco doesn't like films.
+[Ci] piace viaggiare. = We like travelling.
+[Le] piace ballare. = She likes dancing.
+chat: Chiara | Chat with Chiara about hobbies and find something you both like. | You are Chiara, a sporty student from Turin who loves films and climbing. Look for a shared hobby and suggest doing it together.
+
+## Fare la spesa | Shopping and prices
+grammar: This and that: questo, quello
+**Questo** (this) has four forms: *questo libro, questa borsa, questi libri, queste borse*.
+**Quello** (that) before a noun behaves like *il / lo / la*:
+- **quel** libro, **quello** zaino, **quella** borsa, **quell'**orologio
+- **quei** libri, **quegli** zaini, **quelle** borse
+Some of something: **del** pane, **della** frutta, **dei** pomodori.
+words:
+il negozio = shop, store
+il mercato = market
+il prezzo = price
+i soldi = money
+la borsa = bag
+la camicia = shirt
+i pantaloni = trousers, pants
+le scarpe = shoes
+il vestito = dress, suit
+comprare = to buy
+pagare = to pay
+aperto = open
+chiuso = closed
+caro = expensive, dear
+phrases:
+Quanto costano queste scarpe? = How much do these shoes cost?
+Posso provare questa camicia? = Can I try this shirt on?
+È troppo caro per me. = It's too expensive for me.
+Vorrei un chilo di mele. = I'd like a kilo of apples.
+Ha una taglia più grande? = Do you have a bigger size?
+Il negozio è chiuso la domenica. = The shop is closed on Sundays.
+drills:
+[Questa] borsa è bella. = This bag is nice.
+[Queste] scarpe sono nuove. = These shoes are new.
+[Quel] vestito è caro. = That dress is expensive.
+Vorrei [del] pane. = I'd like some bread.
+Quanto [costano] i pantaloni? = How much do the trousers cost?
+[Quella] camicia è piccola. = That shirt is small.
+chat: La commessa | Buy a present in a clothes shop. Ask about sizes, colours and prices. | You are a shop assistant in a clothes shop in Milan. Use Lei. Help the learner find a present, offering colours, sizes and prices.

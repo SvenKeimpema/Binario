@@ -1,0 +1,392 @@
+"""Local web server for the Italian tutor. Binds to this computer only."""
+import asyncio
+import io
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import course, tutor
+from .phone import COOKIE, Phone
+from .speech import VOICES, speech
+from .store import Store
+
+ROOT = Path(__file__).resolve().parent.parent
+HOST = os.environ.get("ITALIAN_HOST", "127.0.0.1")
+PORT = int(os.environ.get("ITALIAN_PORT") or os.environ.get("PORT") or "8420")
+ALLOWED_HOSTS = {
+    h.strip().lower()
+    for h in os.environ.get("ITALIAN_ALLOWED_HOSTS", "").split(",")
+    if h.strip()
+}
+MAX_AUDIO = 20 * 1024 * 1024
+store = Store(Path(os.environ.get("ITALIAN_DB", ROOT / "data" / "progress.db")))
+phone = Phone(store.path.parent)
+speech_error: str | None = None
+
+Level = Literal["a1", "a2", "b1", "b2"]
+Text = Field(min_length=1, max_length=2000)
+
+
+async def warm_up() -> None:
+    """Load the models at startup so the first sentence isn't slow."""
+    global speech_error
+    try:
+        if os.environ.get("ITALIAN_AUTO_DOWNLOAD_MODELS") == "1":
+            from scripts import download_models
+
+            await asyncio.to_thread(download_models.main)
+        await asyncio.to_thread(speech.load)
+        speech_error = None
+    except Exception as error:
+        speech_error = f"Speech models could not be loaded: {error}"
+        print(speech_error)
+    try:
+        async for _ in tutor.chat(store.settings()["model"], [{"role": "user", "content": "Ciao"}]):
+            pass
+    except tutor.TutorError as error:
+        print(error)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = None
+    if not os.environ.get("ITALIAN_NO_WARMUP"):
+        task = asyncio.create_task(warm_up())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Italian", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    hostname = (request.url.hostname or "").lower()
+    remote_allowed = "*" in ALLOWED_HOSTS or hostname in ALLOWED_HOSTS
+    if not remote_allowed and hostname not in {"127.0.0.1", "localhost", phone.ip}:
+        return JSONResponse({"detail": "Unknown host."}, 400)
+    # Plain http only listens on this computer. Local https phone access needs the key,
+    # unless the app is explicitly hosted via ITALIAN_ALLOWED_HOSTS.
+    if not remote_allowed and request.url.scheme == "https" and not phone.allows(request.cookies.get(COOKIE)):
+        if request.url.path == "/" and phone.allows(request.query_params.get("key")):
+            response = RedirectResponse("/", 303)
+            response.set_cookie(
+                COOKIE, phone.key, max_age=31536000, secure=True, httponly=True, samesite="lax"
+            )
+            return response
+        return JSONResponse({"detail": "Scan the QR code in Settings on the computer first."}, 401)
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+        return JSONResponse({"detail": "Cross-site requests are blocked."}, 403)
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; "
+        "style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    )
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.exception_handler(tutor.TutorError)
+async def tutor_error(_: Request, error: tutor.TutorError):
+    return JSONResponse({"detail": str(error)}, 503)
+
+
+# --- course and progress ---
+
+
+class Progress(BaseModel):
+    unit: str = Field(max_length=20)
+    step: Literal["learn", "words", "drills", "speak", "chat", "exam"]
+    score: float = Field(ge=0, le=1)
+
+
+class Word(BaseModel):
+    it: str = Field(min_length=1, max_length=200)
+    en: str = Field(min_length=1, max_length=200)
+
+
+class NewCards(BaseModel):
+    words: list[Word] = Field(min_length=1, max_length=50)
+    unit: str | None = None
+    source: Literal["course", "ai", "chat", "own"] = "own"
+
+
+class Review(BaseModel):
+    grade: int = Field(ge=0, le=3)
+
+
+class Settings(BaseModel):
+    model: str | None = Field(None, max_length=100)
+    voice: str | None = None
+    speed: float | None = Field(None, ge=0.6, le=1.2)
+    level: Level | None = None
+
+
+@app.get("/api/course")
+def get_course():
+    return {"units": course.units(), "voices": VOICES}
+
+
+@app.get("/api/state")
+def get_state():
+    return {
+        "progress": store.progress(),
+        "cards": store.cards(),
+        "activity": store.activity(),
+        "settings": store.settings(),
+    }
+
+
+@app.get("/api/health")
+async def health():
+    installed = await tutor.models()
+    model = store.settings()["model"]
+    return {
+        "speech": bool(speech.whisper and speech.kokoro),
+        "speech_error": speech_error,
+        "device": speech.device,
+        "ollama": installed is not None,
+        "models": installed or [],
+        "model_ready": model in (installed or []),
+    }
+
+
+@app.post("/api/progress")
+def post_progress(body: Progress):
+    exam = body.unit.removeprefix("exam-") in course.LEVELS and body.step == "exam"
+    if not exam and course.unit(body.unit) is None:
+        raise HTTPException(404, "Unknown unit")
+    store.save_progress(body.unit, body.step, body.score)
+    return {"ok": True}
+
+
+@app.post("/api/settings")
+def post_settings(body: Settings):
+    values = body.model_dump(exclude_none=True)
+    if values.get("voice", "if_sara") not in VOICES:
+        raise HTTPException(422, "Unknown voice")
+    store.save_settings(values)
+    return store.settings()
+
+
+@app.post("/api/cards")
+def post_cards(body: NewCards):
+    return {"added": store.add_cards([w.model_dump() for w in body.words], body.unit, body.source)}
+
+
+@app.post("/api/cards/{card_id}/review")
+def post_review(card_id: int, body: Review):
+    result = store.review(card_id, body.grade)
+    if result is None:
+        raise HTTPException(404, "Unknown card")
+    return result
+
+
+@app.delete("/api/cards/{card_id}")
+def delete_card(card_id: int):
+    store.delete_card(card_id)
+    return {"ok": True}
+
+
+@app.patch("/api/cards/{card_id}")
+def patch_card(card_id: int, body: Word):
+    import sqlite3
+
+    try:
+        updated = store.update_card(card_id, body.it.strip(), body.en.strip())
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(409, "That Italian word is already in your collection.") from error
+    if updated is None:
+        raise HTTPException(404, "Unknown card")
+    return updated
+
+
+@app.get("/api/phone")
+def get_phone(request: Request):
+    # Only the computer itself may see the key.
+    return {"url": phone.url if request.url.scheme == "http" else None}
+
+
+@app.get("/api/phone.svg")
+def get_phone_qr(request: Request):
+    if request.url.scheme != "http" or not phone.url:
+        raise HTTPException(404, "Phone access is off.")
+    import segno
+
+    out = io.BytesIO()
+    segno.make(phone.url).save(out, kind="svg", scale=5, light="white")
+    return Response(out.getvalue(), media_type="image/svg+xml")
+
+
+# --- speech ---
+
+
+@app.post("/api/stt")
+async def stt(request: Request):
+    audio = bytearray()
+    async for chunk in request.stream():
+        audio += chunk
+        if len(audio) > MAX_AUDIO:
+            raise HTTPException(413, "That recording is too long.")
+    if not audio:
+        raise HTTPException(422, "The recording is empty.")
+    try:
+        result = await asyncio.to_thread(speech.transcribe, bytes(audio))
+    except Exception as error:
+        print(f"Transcription failed: {error!r}")
+        raise HTTPException(500, "The recording could not be read. Try again.") from error
+    if result["text"]:
+        store.log("spoken")
+    return result
+
+
+class Speak(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    slow: bool = False
+
+
+@app.post("/api/tts")
+async def tts(body: Speak):
+    settings = store.settings()
+    speed = settings["speed"] * (0.75 if body.slow else 1)
+    try:
+        audio = await asyncio.to_thread(speech.speak, body.text, settings["voice"], max(speed, 0.5))
+    except Exception as error:
+        print(f"Speech synthesis failed: {error!r}")
+        raise HTTPException(500, "The voice could not read that.") from error
+    return Response(audio, media_type="audio/wav")
+
+
+# --- AI ---
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Text
+
+
+class Chat(BaseModel):
+    unit: str | None = None
+    level: Level
+    topic: str = Field("", max_length=300)
+    history: list[Message] = Field(max_length=400)
+
+
+class Said(BaseModel):
+    text: str = Text
+    context: str = Field("", max_length=2000)
+
+
+class UnitRef(BaseModel):
+    unit: str
+
+
+@app.post("/api/chat")
+async def post_chat(body: Chat):
+    unit = course.unit(body.unit) if body.unit else None
+    if unit:
+        role = unit["chat"]["role"]
+    else:
+        about = f" The learner wants to talk about: {body.topic}." if body.topic else ""
+        role = f"You are Giulia, a friendly and curious Italian from Bologna, chatting freely.{about}"
+    messages = tutor.chat_messages(role, body.level, [m.model_dump() for m in body.history])
+    stream = tutor.chat(store.settings()["model"], messages)
+    # Take the first piece now, so a missing model is a proper error and not a broken stream.
+    first = await anext(stream, "")
+
+    async def pieces():
+        yield first
+        async for piece in stream:
+            yield piece
+
+    return StreamingResponse(pieces(), media_type="text/plain; charset=utf-8")
+
+
+@app.post("/api/feedback")
+async def post_feedback(body: Said):
+    return await tutor.feedback(store.settings()["model"], body.text, body.context)
+
+
+@app.post("/api/lookup")
+async def post_lookup(body: Said):
+    return await tutor.lookup(store.settings()["model"], body.text, body.context)
+
+
+@app.post("/api/translate")
+async def post_translate(body: Said):
+    return {"en": await tutor.translate(store.settings()["model"], body.text)}
+
+
+@app.post("/api/hint")
+async def post_hint(body: Chat):
+    unit = course.unit(body.unit) if body.unit else None
+    goal = unit["chat"]["goal"] if unit else (body.topic or "Chat freely in Italian")
+    hints = await tutor.reply_hints(
+        store.settings()["model"], body.level, goal, [m.model_dump() for m in body.history]
+    )
+    return {"hints": hints}
+
+
+@app.post("/api/more-words")
+async def post_more_words(body: UnitRef):
+    unit = course.unit(body.unit)
+    if unit is None:
+        raise HTTPException(404, "Unknown unit")
+    known = [w["it"] for w in unit["words"]]
+    known += [c["it"] for c in store.cards() if c["unit"] == body.unit]
+    taught = {w["it"].lower() for u in course.units() for w in u["words"]}
+    return {"words": await tutor.more_words(store.settings()["model"], unit, known, taught)}
+
+
+app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
+
+
+def main() -> None:
+    import subprocess
+    import sys
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    url = f"http://localhost:{PORT}"
+    print(f"Binario is running at {url}. Close this window to stop it.")
+    if "--open" in sys.argv:
+        threading.Timer(1.5, webbrowser.open, [url]).start()
+
+    def server(**options):
+        return uvicorn.Server(
+            uvicorn.Config(
+                app,
+                log_level="warning",
+                proxy_headers=bool(ALLOWED_HOSTS),
+                **options,
+            )
+        )
+
+    async def serve():
+        servers = [server(host=HOST, port=PORT).serve()]
+        if "--phone" in sys.argv:
+            try:
+                cert, private = phone.open()
+                print("Phone access is on. Scan the QR code in Settings.")
+                extra = server(ssl_certfile=cert, ssl_keyfile=private, lifespan="off")
+                servers.append(extra.serve(sockets=[phone.sock]))
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f"Phone access could not start: {error}")
+        await asyncio.gather(*servers)
+
+    asyncio.run(serve())
+
+
+if __name__ == "__main__":
+    main()

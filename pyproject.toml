@@ -1,0 +1,28 @@
+[project]
+name = "italian"
+version = "0.1.0"
+description = "Local Italian tutor, A1 to B2"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "segno",
+  "httpx",
+  "python-multipart",
+  "faster-whisper",
+  "kokoro-onnx",
+  "numpy",
+  "av<16",
+  "nvidia-cublas-cu12<12.9.2; sys_platform == 'win32'",
+  "nvidia-cudnn-cu12>=9; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
