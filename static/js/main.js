@@ -468,7 +468,7 @@ function unitView(id, step = 'learn') {
     h('a', { href: `#/unit/${id}/${key}`, 'aria-current': key === step ? 'step' : null },
       key in done(unit) ? icon('check') : null, name)));
   view.replaceChildren(
-    h('p', { class: 'kind' }, h('a', { href: '#/' }, 'Path'), ` / ${LEVELS[unit.level][0]} · Unit ${unit.id.slice(-2)}`),
+    h('p', { class: 'unit-crumb' }, h('a', { href: '#/' }, '← Path'), h('span', {}, `${LEVELS[unit.level][0]} · Unit ${unit.id.slice(-2)}`)),
     h('h1', { lang: 'it' }, unit.title), h('p', { class: 'lead' }, unit.subtitle), steps, body);
   ({ learn: learnStep, words: wordsStep, drills: drillsStep, speak: speakStep, chat: chatStep })[step](body, unit);
 }
@@ -539,7 +539,7 @@ function learnStep(body, unit) {
 
   body.append(
     h('section', { class: 'panel prose anim-in' },
-      h('div', { class: 'between' },
+      h('div', { class: 'grammar-head' },
         h('p', { class: 'kind' }, 'Grammar'),
         h('span', { class: 'hint' }, 'Tap any Italian example to hear it')),
       h('h2', {}, unit.grammar.title),
