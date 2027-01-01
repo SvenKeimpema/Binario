@@ -1,10 +1,18 @@
 import { speak, stopSpeaking } from './audio.js';
 import { checkTyped, compareSpeech, shuffle, tokens } from './text.js';
-import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult, typedDiffNode } from './ui.js';
+import {
+  h,
+  icon,
+  lessonMicButton,
+  lessonTopbar,
+  mediaCard,
+  openGrammarSheet,
+  setLessonMode,
+  speechResult,
+  typedDiffNode,
+} from './ui.js';
 
-// Every question renders into `box` and calls answer(ok, solution, note, extra) exactly once.
-
-const prompt = (kind, text, lang) => [h('p', { class: 'kind' }, kind), h('h2', { class: 'prompt', lang }, text)];
+// Every question renders into `box` and optional `dock`, and calls answer(ok, solution, note, extra) once.
 
 function maskHint(expected, revealedChars) {
   const words = expected.split(' ');
@@ -14,38 +22,63 @@ function maskHint(expected, revealedChars) {
   }).join('   ');
 }
 
-function typed(box, { expected, solution = expected, answer, label = 'Your answer', allowHint = true }) {
+function typed(box, dock, { expected, solution = expected, answer, label = 'Your answer', allowHint = true }) {
   let done = false;
   let hintLevel = 0;
   const input = h('input', {
-    type: 'text', lang: 'it', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-    placeholder: 'Type in Italian…', 'aria-label': label,
+    type: 'text',
+    class: 'lesson-input',
+    lang: 'it',
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
+    placeholder: 'Type in Italian…',
+    'aria-label': label,
   });
   const hintBox = h('div', { class: 'hint-box', hidden: true });
+  const checkBtn = h('button', { type: 'submit', class: 'lesson-cta', disabled: true }, 'Check');
+
+  const submitAnswer = () => {
+    if (done || !input.value.trim()) return;
+    const result = checkTyped(expected, input.value);
+    const diff = result.ok ? null : typedDiffNode(expected, input.value);
+    finish(result.ok, result.note, diff);
+  };
+
   const finish = (ok, note, extra = null) => {
     if (done) return;
     done = true;
     input.disabled = true;
-    form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    checkBtn.disabled = true;
+    accents.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     extras.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     answer(ok, solution, note, extra);
   };
+
+  input.addEventListener('input', () => {
+    checkBtn.disabled = !input.value.trim();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitAnswer();
+    }
+  });
+
   const accents = h('div', { class: 'accents' }, ['à', 'è', 'é', 'ì', 'ò', 'ù'].map((c) => h('button', {
-    type: 'button', 'aria-label': `Insert ${c}`,
-    onclick: () => { input.setRangeText(c, input.selectionStart, input.selectionEnd, 'end'); input.focus(); },
-  }, c)));
-  const form = h('form', {
-    onsubmit: (event) => {
-      event.preventDefault();
-      if (!input.value.trim()) return;
-      const result = checkTyped(expected, input.value);
-      const diff = result.ok ? null : typedDiffNode(expected, input.value);
-      finish(result.ok, result.note, diff);
+    type: 'button',
+    'aria-label': `Insert ${c}`,
+    onclick: () => {
+      input.setRangeText(c, input.selectionStart, input.selectionEnd, 'end');
+      checkBtn.disabled = !input.value.trim();
+      input.focus();
     },
-  }, input, h('button', { type: 'submit', class: 'primary' }, 'Check'));
-  const extras = h('div', { class: 'row' },
+  }, c)));
+
+  const extras = h('div', { class: 'lesson-inline-actions' },
     allowHint ? h('button', {
-      type: 'button', class: 'quiet sm-btn',
+      type: 'button',
+      class: 'quiet sm-btn',
       onclick: () => {
         hintLevel++;
         hintBox.hidden = false;
@@ -54,18 +87,32 @@ function typed(box, { expected, solution = expected, answer, label = 'Your answe
       },
     }, icon('bulb'), 'Hint') : null,
     h('button', {
-      type: 'button', class: 'quiet sm-btn',
+      type: 'button',
+      class: 'quiet sm-btn',
       onclick: () => finish(false, 'Revealed — you will see this one again.'),
     }, "I don't know"));
-  box.append(form, accents, hintBox, extras);
-  input.focus();
+
+  checkBtn.onclick = (e) => {
+    e.preventDefault();
+    submitAnswer();
+  };
+
+  box.append(h('div', { class: 'lesson-input-wrap' }, input, accents, hintBox, extras));
+  dock.replaceChildren(checkBtn);
+  setTimeout(() => input.focus(), 20);
 }
 
 const types = {
-  choice(box, q, answer, keySignal) {
+  choice(box, dock, q, answer, ctx) {
     let done = false;
-    box.append(...prompt('What does this mean?', q.it, 'it'),
-      h('div', { class: 'row' }, playButton(q.it), playButton(q.it, { slow: true })));
+    const card = mediaCard({
+      text: q.it,
+      sceneKey: ctx.sceneKey,
+      emblem: ctx.emblem,
+      compact: true,
+      signal: ctx.signal,
+      autoPlay: true,
+    });
     const pick = (option) => {
       if (done) return;
       done = true;
@@ -76,22 +123,30 @@ const types = {
       if (option !== q.en) buttons[q.options.indexOf(option)].classList.add('wrong');
       answer(option === q.en, `${q.it} = ${q.en}`);
     };
+    const isShort = q.options.every((o) => o.length <= 24);
     const buttons = q.options.map((option, i) => h('button', {
       type: 'button',
+      class: 'lesson-tile',
       onclick: () => pick(option),
-    }, h('kbd', {}, String(i + 1)), h('span', {}, option)));
-    box.append(h('div', { class: 'options' }, buttons));
+    }, h('span', { class: 'tile-key' }, String(i + 1)), h('span', {}, option)));
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'What does this mean?'),
+      card,
+      h('p', { class: 'lesson-phrase', lang: 'it' }, q.it),
+      h('div', { class: `lesson-tiles ${isShort ? 'grid-2' : 'stack'}` }, buttons));
+    dock.replaceChildren();
+
     window.addEventListener('keydown', (e) => {
       if (done || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
-      else if (e.key.toLowerCase() === 'r') speak(q.it).catch(() => {});
-    }, { signal: keySignal });
-    speak(q.it).catch(() => {});
+      else if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: ctx.signal });
   },
-  choice_it(box, q, answer, keySignal) {
+
+  choice_it(box, dock, q, answer, ctx) {
     let done = false;
-    box.append(...prompt('Choose the Italian', q.en));
     const pick = (option) => {
       if (done) return;
       done = true;
@@ -103,25 +158,35 @@ const types = {
       speak(q.it).catch(() => {});
       answer(option === q.it, `${q.it} = ${q.en}`);
     };
+    const isShort = q.options.every((o) => o.length <= 24);
     const buttons = q.options.map((option, i) => h('button', {
       type: 'button',
+      class: 'lesson-tile',
       onclick: () => pick(option),
-    }, h('kbd', {}, String(i + 1)), h('span', { lang: 'it' }, option)));
-    box.append(h('div', { class: 'options' }, buttons));
+    }, h('span', { class: 'tile-key' }, String(i + 1)), h('span', { lang: 'it' }, option)));
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Choose the Italian.'),
+      h('p', { class: 'lesson-phrase' }, q.en),
+      h('div', { class: `lesson-tiles ${isShort ? 'grid-2' : 'stack'}` }, buttons));
+    dock.replaceChildren();
+
     window.addEventListener('keydown', (e) => {
       if (done || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
-    }, { signal: keySignal });
+    }, { signal: ctx.signal });
   },
-  listen_choice(box, q, answer, keySignal) {
+
+  listen_choice(box, dock, q, answer, ctx) {
     let done = false;
-    box.append(
-      h('p', { class: 'kind' }, 'Listen and pick the meaning'),
-      h('div', { class: 'listen-stage' },
-        playButton(q.it, { label: 'Listen' }),
-        playButton(q.it, { slow: true, label: 'Slow' }),
-        h('span', { class: 'hint' }, 'Press R to replay')));
+    const card = mediaCard({
+      text: q.it,
+      sceneKey: ctx.sceneKey,
+      emblem: ctx.emblem,
+      signal: ctx.signal,
+      autoPlay: true,
+    });
     const pick = (option) => {
       if (done) return;
       done = true;
@@ -132,47 +197,136 @@ const types = {
       if (option !== q.en) buttons[q.options.indexOf(option)].classList.add('wrong');
       answer(option === q.en, `${q.it} = ${q.en}`);
     };
+    const isShort = q.options.every((o) => o.length <= 24);
     const buttons = q.options.map((option, i) => h('button', {
       type: 'button',
+      class: 'lesson-tile',
       onclick: () => pick(option),
-    }, h('kbd', {}, String(i + 1)), h('span', {}, option)));
-    box.append(h('div', { class: 'options' }, buttons));
+    }, h('span', { class: 'tile-key' }, String(i + 1)), h('span', {}, option)));
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Listen and choose.'),
+      card,
+      h('div', { class: `lesson-tiles ${isShort ? 'grid-2' : 'stack'}` }, buttons));
+    dock.replaceChildren();
+
     window.addEventListener('keydown', (e) => {
       if (done || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
-      else if (e.key.toLowerCase() === 'r') speak(q.it).catch(() => {});
-    }, { signal: keySignal });
-    speak(q.it).catch(() => {});
+      else if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: ctx.signal });
   },
-  write(box, q, answer) {
-    box.append(...prompt('Write it in Italian', q.en));
-    typed(box, { expected: q.it, answer: (...a) => { speak(q.it).catch(() => {}); answer(...a); } });
+
+  write(box, dock, q, answer) {
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Write it in Italian.'),
+      h('p', { class: 'lesson-phrase' }, q.en));
+    typed(box, dock, {
+      expected: q.it,
+      answer: (...a) => { speak(q.it).catch(() => {}); answer(...a); },
+    });
   },
-  cloze(box, q, answer) {
-    box.append(h('p', { class: 'kind' }, 'Fill the gap'),
-      h('h2', { class: 'prompt', lang: 'it' }, q.before, h('span', { class: 'gap', 'aria-label': 'gap' }, '…'), q.after),
-      h('p', { class: 'hint' }, q.en));
+
+  cloze(box, dock, q, answer, ctx) {
     const full = (q.before + q.answer + q.after).replace(/' /g, "'");
-    typed(box, { expected: q.answer, solution: full, answer: (...a) => { speak(full).catch(() => {}); answer(...a); } });
+    const blank = h('span', { class: 'lesson-blank', 'aria-label': 'missing word' }, '\u00a0');
+
+    // Tile-based "Complete the sentence." (matches Busuu's fill-in-the-blank screen!)
+    if (Array.isArray(q.options) && q.options.length >= 2) {
+      let done = false;
+      const card = mediaCard({
+        text: full,
+        sceneKey: ctx.sceneKey,
+        emblem: ctx.emblem,
+        signal: ctx.signal,
+        autoPlay: true,
+      });
+      const pick = (option) => {
+        if (done) return;
+        done = true;
+        blank.textContent = option;
+        blank.classList.add('filled', option === q.answer ? 'right' : 'wrong');
+        buttons.forEach((b, idx) => {
+          b.disabled = true;
+          if (q.options[idx] === q.answer) b.classList.add('right');
+        });
+        if (option !== q.answer) buttons[q.options.indexOf(option)].classList.add('wrong');
+        answer(option === q.answer, full, q.en);
+      };
+      const buttons = q.options.map((option) => h('button', {
+        type: 'button',
+        class: 'lesson-chip-tile',
+        lang: 'it',
+        onclick: () => pick(option),
+      }, option));
+
+      box.append(
+        h('h2', { class: 'lesson-heading' }, 'Complete the sentence.'),
+        card,
+        h('p', { class: 'lesson-cloze-line', lang: 'it' }, q.before, blank, q.after),
+        h('p', { class: 'lesson-translation' }, q.en),
+        h('div', { class: 'lesson-chip-bank' }, buttons));
+      dock.replaceChildren();
+
+      window.addEventListener('keydown', (e) => {
+        if (done || e.metaKey || e.ctrlKey || e.altKey) return;
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
+        else if (e.key.toLowerCase() === 'r') card.play();
+      }, { signal: ctx.signal });
+      return;
+    }
+
+    // Typed cloze
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Complete the sentence.'),
+      h('p', { class: 'lesson-cloze-line', lang: 'it' }, q.before, blank, q.after),
+      h('p', { class: 'lesson-translation' }, q.en));
+    typed(box, dock, {
+      expected: q.answer,
+      solution: full,
+      answer: (ok, sol, note, extra) => {
+        blank.textContent = q.answer;
+        blank.classList.add('filled', ok ? 'right' : 'wrong');
+        speak(full).catch(() => {});
+        answer(ok, sol, note, extra);
+      },
+    });
   },
-  dictation(box, q, answer) {
-    box.append(h('p', { class: 'kind' }, 'Listen and write what you hear'),
-      h('div', { class: 'row' },
-        playButton(q.it, { label: 'Play the sentence' }),
-        playButton(q.it, { slow: true, label: 'Play slowly' })));
-    typed(box, { expected: q.it, answer: (ok, s, note) => answer(ok, s, note || q.en) });
-    speak(q.it).catch(() => {});
+
+  dictation(box, dock, q, answer, ctx) {
+    const card = mediaCard({
+      text: q.it,
+      sceneKey: ctx.sceneKey,
+      emblem: ctx.emblem,
+      signal: ctx.signal,
+      autoPlay: true,
+    });
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Listen and write.'),
+      card);
+    typed(box, dock, {
+      expected: q.it,
+      answer: (ok, s, note, extra) => answer(ok, s, note || q.en, extra),
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: ctx.signal });
   },
-  order(box, q, answer) {
+
+  order(box, dock, q, answer) {
     let done = false;
     const words = q.it.replace(/[.!?,;:]/g, '').trim().split(/\s+/);
     const chosen = [];
-    const line = h('div', { class: 'line', 'aria-label': 'Your sentence', 'aria-live': 'polite' });
-    const bank = h('div', { class: 'bank' });
-    const check = h('button', { type: 'button', class: 'primary', disabled: true }, 'Check');
+    const line = h('div', { class: 'lesson-order-line', 'aria-label': 'Your sentence', 'aria-live': 'polite' });
+    const bank = h('div', { class: 'lesson-chip-bank' });
+    const check = h('button', { type: 'button', class: 'lesson-cta', disabled: true }, 'Check');
     const clear = h('button', {
-      type: 'button', class: 'quiet sm-btn', disabled: true,
+      type: 'button',
+      class: 'quiet sm-btn',
+      disabled: true,
       onclick: () => {
         while (chosen.length) bank.append(chosen.shift());
         check.disabled = true;
@@ -180,7 +334,8 @@ const types = {
       },
     }, 'Clear');
     const skip = h('button', {
-      type: 'button', class: 'quiet sm-btn',
+      type: 'button',
+      class: 'quiet sm-btn',
       onclick: () => {
         if (done) return;
         done = true;
@@ -189,9 +344,11 @@ const types = {
         answer(false, q.it, 'Revealed — you will see this one again.');
       },
     }, "I don't know");
+
     const tiles = shuffle(words).map((word) => {
-      const tile = h('button', { type: 'button', lang: 'it' }, word);
+      const tile = h('button', { type: 'button', class: 'lesson-chip-tile', lang: 'it' }, word);
       tile.onclick = () => {
+        if (done) return;
         const at = chosen.indexOf(tile);
         if (at >= 0) { chosen.splice(at, 1); bank.append(tile); } else { chosen.push(tile); line.append(tile); }
         check.disabled = chosen.length !== words.length;
@@ -209,32 +366,82 @@ const types = {
       speak(q.it).catch(() => {});
       answer(tokens(said).join(' ') === tokens(q.it).join(' '), q.it);
     };
-    box.append(...prompt('Put the words in order', q.en), line, bank, h('div', { class: 'row' }, check, clear, skip));
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Put the words in order.'),
+      h('p', { class: 'lesson-phrase' }, q.en),
+      line,
+      bank,
+      h('div', { class: 'lesson-inline-actions' }, clear, skip));
+    dock.replaceChildren(check);
   },
-  speak(box, q, answer) {
-    box.append(...prompt('Say this in Italian', q.en),
-      h('div', { class: 'row' }, h('p', { class: 'hint', lang: 'it' }, q.it), playButton(q.it)));
+
+  speak(box, dock, q, answer, ctx) {
     let done = false;
-    const mic = micButton({
+    const card = mediaCard({
+      text: q.it,
+      sceneKey: ctx.sceneKey,
+      emblem: ctx.emblem,
+      compact: true,
+      signal: ctx.signal,
+      autoPlay: true,
+    });
+    const phraseWrap = h('div', { class: 'lesson-speak-phrase' },
+      h('p', { class: 'lesson-phrase', lang: 'it' }, q.it),
+      h('p', { class: 'lesson-translation' }, q.en));
+
+    const mic = lessonMicButton({
+      label: 'Tap to speak',
       onresult: (heard) => {
         if (done) return;
         done = true;
-        mic.disabled = true;
+        mic.setDisabled(true);
         const result = compareSpeech(q.it, heard.text, heard.words);
-        answer(result.score >= 0.8, q.it, '', speechResult(result));
+        // Transform the target phrase in-place into word-by-word pronunciation feedback!
+        phraseWrap.replaceChildren(
+          speechResult(result),
+          h('p', { class: 'lesson-translation' }, `${Math.round(result.score * 100)}% understood · ${q.en}`));
+        answer(result.score >= 0.8, q.it, result.extra.length ? `Extra words: ${result.extra.join(' ')}` : '');
       },
     });
-    box.append(h('div', { class: 'row' }, mic, h('button', {
-      type: 'button', class: 'quiet sm-btn',
-      onclick: () => { if (!done) { done = true; mic.disabled = true; answer(false, q.it, 'Skipped.'); } },
-    }, "Can't speak now")));
-    mic.focus();
+
+    const skipBtn = h('button', {
+      type: 'button',
+      class: 'quiet sm-btn',
+      onclick: () => {
+        if (done) return;
+        done = true;
+        mic.setDisabled(true);
+        answer(false, q.it, 'Skipped.');
+      },
+    }, "Can't speak now");
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'Say this out loud.'),
+      card,
+      phraseWrap);
+    dock.replaceChildren(h('div', { class: 'lesson-speak-dock' }, mic, skipBtn));
+    mic.button.focus();
+
+    window.addEventListener('keydown', (e) => {
+      if (done || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: ctx.signal });
   },
 };
 
-// Runs the questions one by one. Missed ones come back once at the end when `retry` is on.
+// Runs the questions one by one in a full-screen Busuu-style lesson shell.
+// Missed ones come back once at the end when `retry` is on.
 // Resolves to the share answered correctly the first time (or null if exited early).
-export function runQuestions(root, questions, { retry = true, signal, grammar = null, title = null, onExit = null } = {}) {
+export function runQuestions(root, questions, {
+  retry = true,
+  signal,
+  grammar = null,
+  title = null,
+  sceneKey = 0,
+  emblem = null,
+  onExit = null,
+} = {}) {
   return new Promise((resolve) => {
     const queue = questions.map((q) => ({ q, first: true }));
     let right = 0;
@@ -242,36 +449,58 @@ export function runQuestions(root, questions, { retry = true, signal, grammar = 
     let position = 0;
     let qAbort = new AbortController();
 
-    signal?.addEventListener('abort', () => qAbort.abort(), { once: true });
-
-    const cheatSheet = grammar
-      ? h('details', { class: 'panel cheat-sheet' },
-        h('summary', {}, h('span', { class: 'row' }, icon('book'), `Grammar reference: ${grammar.title}`), h('span', { class: 'hint' }, 'Peek')),
-        h('div', { class: 'prose' }, grammarBlocks(grammar.lines)))
-      : null;
+    setLessonMode(true);
+    const cleanup = () => {
+      qAbort.abort();
+      stopSpeaking();
+      setLessonMode(false);
+    };
+    signal?.addEventListener('abort', cleanup, { once: true });
 
     const next = () => {
       qAbort.abort();
       qAbort = new AbortController();
       stopSpeaking();
       if (signal?.aborted) return;
-      if (position === queue.length) { resolve(right / questions.length); return; }
+      if (position === queue.length) {
+        setLessonMode(false);
+        resolve(right / questions.length);
+        return;
+      }
       const { q, first } = queue[position++];
-      const bar = meter(position - 1, queue.length);
-      const header = h('div', { class: 'between q-meta' },
-        h('div', { class: 'row' },
-          title ? h('span', { class: 'badge' }, title) : null,
-          h('span', { class: 'hint' }, `${position} of ${queue.length}`),
-          !first ? h('span', { class: 'badge amber' }, 'Reviewing missed') : null,
-          streak >= 2 ? h('span', { class: 'badge green' }, icon('flame'), `${streak} in a row`) : null),
-        onExit ? h('button', {
-          type: 'button', class: 'quiet sm-btn',
-          onclick: () => { qAbort.abort(); stopSpeaking(); resolve(null); onExit(); },
-        }, icon('close'), 'Exit') : null);
-      const box = h('section', { class: 'q-card anim-in' });
-      const result = h('div', { class: 'result', role: 'status' });
-      root.replaceChildren(header, bar, cheatSheet, box, result);
-      types[q.type](box, q, (ok, solution, note, extra) => {
+
+      const menuItems = [
+        grammar ? { icon: 'book', label: `Grammar: ${grammar.title}`, onclick: () => openGrammarSheet(grammar) } : null,
+      ];
+
+      const topbar = lessonTopbar({
+        value: position - 1,
+        max: queue.length,
+        signal: qAbort.signal,
+        menuItems,
+        onExit: () => {
+          cleanup();
+          resolve(null);
+          onExit?.();
+        },
+      });
+
+      const metaBadges = h('div', { class: 'lesson-submeta' },
+        title ? h('span', { class: 'lesson-tag' }, title) : null,
+        !first ? h('span', { class: 'badge amber' }, 'Reviewing missed') : null,
+        streak >= 2 ? h('span', { class: 'badge green' }, icon('flame'), `${streak} in a row`) : null);
+
+      const box = h('div', { class: 'lesson-body anim-in' });
+      const dock = h('div', { class: 'lesson-dock' });
+      const screen = h('div', { class: 'lesson-screen' },
+        topbar,
+        metaBadges.childNodes.length ? metaBadges : null,
+        box,
+        dock);
+
+      root.replaceChildren(screen);
+
+      types[q.type](box, dock, q, (ok, solution, note, extra) => {
         if (ok) {
           streak++;
           if (first) right++;
@@ -279,18 +508,36 @@ export function runQuestions(root, questions, { retry = true, signal, grammar = 
           streak = 0;
           if (first && retry) queue.push({ q, first: false });
         }
-        const go = h('button', { type: 'button', class: 'primary', onclick: next }, 'Continue', h('kbd', {}, '↵'));
-        result.className = `result anim-in ${ok ? 'good' : 'bad'}`;
-        result.append(h('div', { class: 'result-body' },
-          h('strong', {}, ok ? 'Correct!' : 'Not quite'),
+        topbar.setProgress(position, queue.length);
+
+        const go = h('button', {
+          type: 'button',
+          class: `lesson-cta ${ok ? 'good' : 'bad'}`,
+          onclick: next,
+        }, 'Continue');
+
+        const feedback = h('div', { class: `lesson-feedback anim-in ${ok ? 'good' : 'bad'}`, role: 'status' },
+          h('div', { class: 'lesson-feedback-head' },
+            h('span', { class: 'lesson-feedback-ic' }, icon(ok ? 'check' : 'close')),
+            h('strong', {}, ok ? 'Correct!' : 'Not quite')),
           extra ?? null,
-          h('p', { lang: 'it' }, solution),
-          note ? h('p', { class: 'hint' }, note) : null), go);
-        bar.set(position, queue.length);
+          h('p', { class: 'lesson-feedback-sol', lang: 'it' }, solution),
+          note ? h('p', { class: 'lesson-feedback-note' }, note) : null,
+          go);
+
+        dock.replaceChildren(feedback);
         go.focus();
-      }, qAbort.signal);
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault();
+            next();
+          }
+        }, { signal: qAbort.signal });
+      }, { signal: qAbort.signal, sceneKey, emblem });
     };
-    guard(async () => next())();
+
+    next();
   });
 }
 
@@ -307,4 +554,9 @@ export function choiceItQuestion(word, pool) {
 export function listenQuestion(word, pool) {
   const others = shuffle([...new Set(pool.map((w) => w.en))].filter((en) => en !== word.en)).slice(0, 3);
   return { type: 'listen_choice', ...word, options: shuffle([word.en, ...others]) };
+}
+
+export function clozeChoiceQuestion(drill, pool) {
+  const others = shuffle([...new Set(pool)].filter((a) => a && a.toLowerCase() !== drill.answer.toLowerCase())).slice(0, 3);
+  return { type: 'cloze', ...drill, options: shuffle([drill.answer, ...others]) };
 }

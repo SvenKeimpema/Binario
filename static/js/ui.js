@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { record, speak } from './audio.js';
+import { isSpeakingOwner, onPlaybackState, record, speak, stopSpeaking } from './audio.js';
 import { diffTyped } from './text.js';
 
 // h('button', { class: 'x', onclick: fn }, 'text', node). Text is always inserted as text, never as HTML.
@@ -44,6 +44,12 @@ const ICONS = {
   chevronRight: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
   playCircle: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm-2-12.5v9l6.5-4.5-6.5-4.5z',
   playTriangle: 'M8 5.14v14l11-7-11-7z',
+  pause: 'M6 5h4v14H6V5zm8 0h4v14h-4V5z',
+  stop: 'M6 6h12v12H6V6z',
+  moreVert: 'M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  bookmarkPlus: 'M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2zm0 15-5-2.18L7 18V5h10v13zm-4-7h2v2h-2v2h-2v-2H9v-2h2V9h2v2z',
+  bookmarkCheck: 'M17 3H7a2 2 0 0 0-2 2v16l7-3 7 3V5a2 2 0 0 0-2-2zm-6.5 11L7.5 11l1.4-1.4 1.6 1.6 4.6-4.6L16.5 8l-6 6z',
+  refresh: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.45 10.9h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   trophy: 'M19 5h-2V3H7v2H5a2 2 0 0 0-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7a2 2 0 0 0-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z',
 };
 
@@ -197,4 +203,317 @@ export function speechResult(result) {
     class: `word ${w.status}`,
     title: w.heard ? `Heard: ${w.heard}` : labels[w.status],
   }, w.word, w.heard ? h('small', {}, w.heard) : null, h('span', { class: 'sr' }, ` (${labels[w.status]})`))));
+}
+
+// --- Full-Screen Lesson Chrome (Busuu-style) ---
+
+export function setLessonMode(active) {
+  if (active) document.body.dataset.lesson = 'true';
+  else delete document.body.dataset.lesson;
+}
+
+export function openGrammarSheet(grammar) {
+  if (!grammar) return;
+  const close = () => { overlay.remove(); };
+  const overlay = h('div', {
+    class: 'lesson-modal-backdrop anim-in',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': grammar.title,
+    onclick: (e) => { if (e.target === overlay) close(); },
+  },
+  h('div', { class: 'lesson-modal' },
+    h('div', { class: 'between lesson-modal-head' },
+      h('div', {},
+        h('p', { class: 'kind' }, 'Grammar reference'),
+        h('h3', {}, grammar.title)),
+      h('button', { type: 'button', class: 'lesson-icon-btn', 'aria-label': 'Close', onclick: close }, icon('close'))),
+    h('div', { class: 'prose lesson-modal-body' }, grammarBlocks(grammar.lines, { playable: true }))));
+  document.body.append(overlay);
+}
+
+export function lessonTopbar({ value = 0, max = 1, onExit, menuItems = [], signal = null } = {}) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  const fill = h('span', { class: 'lesson-progress-fill' });
+  fill.style.width = `${pct}%`;
+  const track = h('div', {
+    class: 'lesson-progress-track',
+    role: 'progressbar',
+    'aria-valuenow': value,
+    'aria-valuemin': 0,
+    'aria-valuemax': max,
+  }, fill);
+
+  const menu = h('div', { class: 'lesson-menu', role: 'menu', hidden: true });
+  const closeMenu = () => {
+    menu.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  menuItems.filter(Boolean).forEach((item) => {
+    menu.append(h('button', {
+      type: 'button',
+      role: 'menuitem',
+      class: 'lesson-menu-item',
+      onclick: () => { closeMenu(); item.onclick?.(); },
+    }, item.icon ? icon(item.icon) : null, h('span', {}, item.label)));
+  });
+
+  const menuBtn = h('button', {
+    type: 'button',
+    class: 'lesson-icon-btn',
+    'aria-label': 'Lesson options',
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    disabled: menuItems.filter(Boolean).length === 0,
+    onclick: (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      menuBtn.setAttribute('aria-expanded', String(willOpen));
+    },
+  }, icon('moreVert'));
+
+  if (menuItems.filter(Boolean).length > 0) {
+    document.addEventListener('click', (e) => {
+      if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) closeMenu();
+    }, signal ? { signal } : undefined);
+  }
+
+  const bar = h('header', { class: 'lesson-topbar' },
+    h('button', {
+      type: 'button',
+      class: 'lesson-icon-btn',
+      'aria-label': 'Exit lesson',
+      onclick: () => { stopSpeaking(); onExit?.(); },
+    }, icon('close')),
+    track,
+    h('div', { class: 'lesson-menu-wrap' }, menuBtn, menu));
+
+  bar.setProgress = (v, m = max) => {
+    const p = m > 0 ? Math.min(100, Math.max(0, (v / m) * 100)) : 0;
+    fill.style.width = `${p}%`;
+    track.setAttribute('aria-valuenow', v);
+    track.setAttribute('aria-valuemax', m);
+  };
+  return bar;
+}
+
+// 8 bespoke Italian scene palettes & architectural silhouettes for the 16:9 lesson media card
+const SCENES = [
+  { name: 'Napoli', sky: ['#4f8ef7', '#89b9ff', '#ffd7a8'], hill: '#2c4c7e', fg: '#1e3459', accent: '#f59e0b', tag: 'Napoli · Coast' },
+  { name: 'Roma', sky: ['#3b78e7', '#7aa9f9', '#ffe1b5'], hill: '#6e4c41', fg: '#4a3129', accent: '#f97316', tag: 'Roma · Piazza' },
+  { name: 'Bologna', sky: ['#5267d6', '#95a5f8', '#ffd2b8'], hill: '#8c3b2b', fg: '#63271c', accent: '#fbbf24', tag: 'Bologna · Portici' },
+  { name: 'Firenze', sky: ['#2f74d0', '#79b4f2', '#fde2b4'], hill: '#3e6259', fg: '#27423b', accent: '#ea580c', tag: 'Firenze · Hills' },
+  { name: 'Venezia', sky: ['#1d6fa5', '#68b2e3', '#d8f1ff'], hill: '#1c4f73', fg: '#12354f', accent: '#38bdf8', tag: 'Venezia · Canale' },
+  { name: 'Milano', sky: ['#3b5bdb', '#748ffc', '#dbe4ff'], hill: '#364156', fg: '#212938', accent: '#60a5fa', tag: 'Milano · Binario' },
+  { name: 'Amalfi', sky: ['#0ea5e9', '#67c6f5', '#fef3c7'], hill: '#1e5b70', fg: '#133c4c', accent: '#fb923c', tag: 'Amalfi · Mare' },
+  { name: 'Torino', sky: ['#4c5fd5', '#8795f2', '#f8d5b8'], hill: '#4b456e', fg: '#312c4d', accent: '#f472b6', tag: 'Torino · Caffè' },
+];
+
+function sceneBackdrop(sceneIdx) {
+  const s = SCENES[Math.abs(Number(sceneIdx) || 0) % SCENES.length];
+  const uid = `sc-${Math.random().toString(36).slice(2, 8)}`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 640 360');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+  svg.setAttribute('class', 'media-scene-svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="${uid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${s.sky[0]}"/>
+        <stop offset="62%" stop-color="${s.sky[1]}"/>
+        <stop offset="100%" stop-color="${s.sky[2]}"/>
+      </linearGradient>
+    </defs>
+    <rect width="640" height="360" fill="url(#${uid})"/>
+    <circle cx="515" cy="96" r="46" fill="${s.accent}" opacity="0.28"/>
+    <circle cx="515" cy="96" r="24" fill="#fff7ed" opacity="0.82"/>
+    <path d="M0 245 Q120 185 260 225 T520 205 T640 230 L640 360 L0 360 Z" fill="${s.hill}" opacity="0.58"/>
+    <path d="M0 280 Q150 235 310 265 T640 250 L640 360 L0 360 Z" fill="${s.fg}" opacity="0.88"/>
+    <g fill="${s.fg}" opacity="0.92">
+      <rect x="44" y="218" width="54" height="86" rx="3"/>
+      <polygon points="40,218 71,196 102,218"/>
+      <rect x="112" y="232" width="44" height="72" rx="3"/>
+      <rect x="172" y="198" width="38" height="106" rx="3"/>
+      <path d="M172 198 Q191 174 210 198 Z"/>
+      <rect x="478" y="210" width="52" height="94" rx="3"/>
+      <rect x="540" y="226" width="58" height="78" rx="3"/>
+      <circle cx="191" cy="212" r="5" fill="#fef3c7" opacity="0.75"/>
+      <rect x="58" y="236" width="10" height="14" rx="2" fill="#fef3c7" opacity="0.55"/>
+      <rect x="76" y="236" width="10" height="14" rx="2" fill="#fef3c7" opacity="0.55"/>
+      <rect x="494" y="228" width="10" height="14" rx="2" fill="#fef3c7" opacity="0.55"/>
+      <rect x="510" y="228" width="10" height="14" rx="2" fill="#fef3c7" opacity="0.55"/>
+    </g>
+  `;
+  return { svg, tag: s.tag };
+}
+
+let mediaOwnerSeq = 0;
+
+export function mediaCard({
+  text,
+  sceneKey = 0,
+  emblem = null,
+  saved = false,
+  onBookmark = null,
+  compact = false,
+  signal = null,
+  autoPlay = false,
+} = {}) {
+  const owner = `media-${++mediaOwnerSeq}`;
+  let slowMode = false;
+  let isSaved = Boolean(saved);
+
+  const { svg, tag } = sceneBackdrop(sceneKey);
+  const wave = h('div', { class: 'media-wave', 'aria-hidden': 'true' },
+    h('span'), h('span'), h('span'), h('span'), h('span'));
+
+  const playIconWrap = h('span', { class: 'media-play-ic' }, icon('playTriangle'));
+  const playBtn = h('button', {
+    type: 'button',
+    class: 'media-bar-btn',
+    'aria-label': `Play: ${text}`,
+    onclick: guard(async () => {
+      if (isSpeakingOwner(owner)) {
+        stopSpeaking();
+        return;
+      }
+      await speak(text, slowMode, owner);
+    }),
+  }, playIconWrap);
+
+  const progressFill = h('span', { class: 'media-scrub-fill' });
+  const thumb = h('span', { class: 'media-scrub-thumb' });
+  const scrub = h('div', { class: 'media-scrub', 'aria-hidden': 'true' }, progressFill, thumb);
+
+  const slowBtn = h('button', {
+    type: 'button',
+    class: 'media-speed-btn',
+    'aria-pressed': 'false',
+    title: 'Toggle slow speed (0.75×)',
+    onclick: guard(async () => {
+      slowMode = !slowMode;
+      slowBtn.setAttribute('aria-pressed', String(slowMode));
+      await speak(text, slowMode, owner);
+    }),
+  }, '0.75×');
+
+  let bookmarkBtn = null;
+  if (onBookmark) {
+    const syncBookmark = () => {
+      bookmarkBtn.replaceChildren(icon(isSaved ? 'bookmarkCheck' : 'bookmarkPlus'));
+      bookmarkBtn.classList.toggle('saved', isSaved);
+      bookmarkBtn.setAttribute('aria-label', isSaved ? 'Saved to your words' : 'Save to your words');
+      bookmarkBtn.title = isSaved ? 'Saved to your words' : 'Save to your words';
+    };
+    bookmarkBtn = h('button', {
+      type: 'button',
+      class: 'media-bookmark-btn',
+      onclick: guard(async (e) => {
+        e.stopPropagation();
+        const next = await onBookmark(isSaved);
+        if (typeof next === 'boolean') isSaved = next;
+        else isSaved = !isSaved;
+        syncBookmark();
+      }),
+    });
+    syncBookmark();
+  }
+
+  const stage = h('div', {
+    class: 'media-stage',
+    onclick: guard(async () => {
+      if (isSpeakingOwner(owner)) stopSpeaking();
+      else await speak(text, slowMode, owner);
+    }),
+  },
+  svg,
+  h('div', { class: 'media-stage-scrim' }),
+  h('div', { class: 'media-stage-center' },
+    emblem ? h('span', { class: 'media-emblem', 'aria-hidden': 'true' }, emblem) : null,
+    wave),
+  h('span', { class: 'media-location-tag' }, tag),
+  bookmarkBtn);
+
+  const bar = h('div', { class: 'media-bar' }, playBtn, scrub, slowBtn);
+  const card = h('div', { class: `media-card ${compact ? 'compact' : ''}`.trim() }, stage, bar);
+
+  const unsub = onPlaybackState((st) => {
+    const active = st.owner === owner && st.playing;
+    card.classList.toggle('playing', active);
+    playIconWrap.replaceChildren(icon(active ? 'pause' : 'playTriangle'));
+    playBtn.setAttribute('aria-label', active ? 'Pause' : `Play: ${text}`);
+    const pct = st.owner === owner ? Math.round((st.progress || 0) * 100) : 0;
+    progressFill.style.width = `${pct}%`;
+    thumb.style.left = `${pct}%`;
+  });
+
+  if (signal) signal.addEventListener('abort', unsub, { once: true });
+
+  card.play = (slow = slowMode) => {
+    slowMode = slow;
+    slowBtn.setAttribute('aria-pressed', String(slowMode));
+    return speak(text, slowMode, owner).catch(() => {});
+  };
+  card.destroy = unsub;
+
+  if (autoPlay) {
+    setTimeout(() => { if (!signal?.aborted) speak(text, slowMode, owner).catch(() => {}); }, 60);
+  }
+  return card;
+}
+
+// Centered circular blue microphone dock for Busuu-style speaking screens.
+export function lessonMicButton({ onresult, silence, label = 'Tap to speak', onstart = () => {} }) {
+  let controller = null;
+  let busy = false;
+  const icWrap = h('span', { class: 'lesson-mic-ic' }, icon('mic'));
+  const caption = h('span', { class: 'lesson-mic-caption' }, label);
+  const btn = h('button', {
+    type: 'button',
+    class: 'lesson-mic-btn',
+    'aria-label': label,
+  }, icWrap);
+
+  const start = guard(async () => {
+    if (busy) return;
+    if (controller) { controller.abort(); return; }
+    controller = new AbortController();
+    try {
+      onstart();
+      btn.classList.add('recording');
+      icWrap.replaceChildren(icon('stop'));
+      caption.textContent = 'Listening… tap to finish';
+      const blob = await record({
+        silence,
+        signal: controller.signal,
+        onLevel: (level) => btn.style.setProperty('--level', level),
+      });
+      if (!blob) return;
+      busy = true;
+      btn.classList.remove('recording');
+      btn.classList.add('busy');
+      icWrap.replaceChildren(icon('mic'));
+      caption.textContent = 'Checking pronunciation…';
+      const heard = await api.stt(blob);
+      if (!btn.isConnected) return;
+      if (heard.text) onresult(heard);
+      else toast("I didn't hear any words. Try again, a little closer to the microphone.");
+    } finally {
+      controller = null;
+      busy = false;
+      btn.classList.remove('recording', 'busy');
+      icWrap.replaceChildren(icon('mic'));
+      caption.textContent = label;
+    }
+  });
+  btn.addEventListener('click', start);
+
+  const wrap = h('div', { class: 'lesson-mic-wrap' }, btn, caption);
+  wrap.button = btn;
+  wrap.start = start;
+  wrap.setDisabled = (d) => { btn.disabled = d; };
+  return wrap;
 }

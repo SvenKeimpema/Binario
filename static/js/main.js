@@ -1,9 +1,24 @@
 import { api, setUnauthorizedHandler } from './api.js';
 import { releaseMicrophone, speak, stopSpeaking } from './audio.js';
 import { conversation } from './chat.js';
-import { choiceItQuestion, choiceQuestion, listenQuestion, runQuestions } from './questions.js';
+import { choiceItQuestion, choiceQuestion, clozeChoiceQuestion, listenQuestion, runQuestions } from './questions.js';
 import { checkTyped, chunkItems, compareSpeech, shuffle } from './text.js';
-import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult, toast } from './ui.js';
+import {
+  grammarBlocks,
+  guard,
+  h,
+  icon,
+  lessonMicButton,
+  lessonTopbar,
+  mediaCard,
+  meter,
+  micButton,
+  openGrammarSheet,
+  playButton,
+  setLessonMode,
+  speechResult,
+  toast,
+} from './ui.js';
 
 const LEVELS = {
   a1: ['Beginner A1', 'First words: introduce yourself, order, ask the way'],
@@ -54,20 +69,35 @@ function wordSetsOf(unit) {
   return core;
 }
 
+function unitScene(unit) {
+  const idx = Math.max(0, course.units.indexOf(unit));
+  return { sceneKey: idx, emblem: UNIT_EMBLEMS[idx % UNIT_EMBLEMS.length] };
+}
+
+function drillDistractors(unit) {
+  const levelUnits = course.units.filter((u) => u.level === unit.level);
+  return [
+    ...unit.drills.map((d) => d.answer),
+    ...levelUnits.flatMap((u) => u.drills.map((d) => d.answer)),
+    ...unit.words.map((w) => w.it.split(/\s+/)[0]),
+  ];
+}
+
 function drillRoundsOf(unit) {
   const mid = Math.ceil(unit.drills.length / 2);
+  const pool = drillDistractors(unit);
   return [
     {
       key: 'gaps-1',
       title: 'Grammar Gaps I',
-      desc: 'Fill in the missing Italian word in context',
+      desc: 'Listen and complete the sentence with the right word',
       minutes: 1,
-      build: () => unit.drills.slice(0, mid).map((d) => ({ type: 'cloze', ...d })),
+      build: () => unit.drills.slice(0, mid).map((d) => clozeChoiceQuestion(d, pool)),
     },
     {
       key: 'gaps-2',
       title: 'Grammar Gaps II',
-      desc: 'More grammar practice in real sentences',
+      desc: 'Type the missing Italian word in real sentences',
       minutes: 1,
       build: () => unit.drills.slice(mid).map((d) => ({ type: 'cloze', ...d })),
     },
@@ -545,13 +575,14 @@ function learnStep(body, unit) {
   const startQuickCheck = guard(async () => {
     const pool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.phrases);
     const questions = [
-      { type: 'cloze', ...unit.drills[0] },
+      clozeChoiceQuestion(unit.drills[0], drillDistractors(unit)),
       choiceQuestion(unit.phrases[0], pool),
     ];
     const score = await runQuestions(body, questions, {
       signal,
       grammar: unit.grammar,
       title: 'Quick check · 2 prompts',
+      ...unitScene(unit),
       onExit: () => route(),
     });
     if (score === null || signal.aborted) return;
@@ -617,7 +648,9 @@ function wordsStep(body, unit) {
     const questions = [...recognize, ...recallChoice, ...interleave, ...writeQs];
     const score = await runQuestions(stage, questions, {
       signal,
+      grammar: unit.grammar,
       title: `${set.title} · ${set.words.length} words`,
+      ...unitScene(unit),
       onExit: () => renderSets(),
     });
     if (score === null || signal.aborted) return;
@@ -646,69 +679,107 @@ function wordsStep(body, unit) {
 
   const runSetIntro = (setIdx) => {
     const set = sets[setIdx];
+    const { sceneKey, emblem } = unitScene(unit);
     let idx = 0;
-    let flipped = false;
-    const cardAbort = new AbortController();
-    signal.addEventListener('abort', () => cardAbort.abort(), { once: true });
+    let cardAbort = new AbortController();
+    const introAbort = new AbortController();
+    const exitIntro = () => {
+      cardAbort.abort();
+      introAbort.abort();
+      stopSpeaking();
+      setLessonMode(false);
+    };
+    signal.addEventListener('abort', exitIntro, { once: true });
+    setLessonMode(true);
 
     const drawCard = () => {
+      cardAbort.abort();
+      cardAbort = new AbortController();
       const w = set.words[idx];
-      const card = h('div', {
-        class: `flashcard anim-in ${flipped ? 'flipped' : ''}`,
-        tabindex: 0,
-        role: 'button',
-        'aria-label': flipped ? 'Show Italian' : 'Reveal English',
-        onclick: () => { flipped = !flipped; drawCard(); },
-      },
-      h('span', { class: 'kind' }, `${set.title} · Word ${idx + 1} of ${set.words.length}`),
-      h('div', { class: 'flashcard-main', lang: 'it' }, w.it),
-      h('div', { class: 'flashcard-en' }, w.en),
-      h('span', { class: 'hint' }, flipped ? 'Say it out loud once, then continue' : 'Tap to hide/peek · Space or → for next'));
-
       const isLast = idx === set.words.length - 1;
-      const nav = h('div', { class: 'between' },
-        h('button', {
-          type: 'button', disabled: idx === 0,
-          onclick: () => { idx--; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); },
-        }, '← Previous'),
-        h('div', { class: 'row' },
-          playButton(w.it),
-          playButton(w.it, { slow: true })),
-        isLast
-          ? h('button', {
-            type: 'button', class: 'primary',
-            onclick: () => { cardAbort.abort(); runSetQuiz(setIdx); },
-          }, `Practice these ${set.words.length} words`, icon('arrowRight'))
-          : h('button', {
-            type: 'button', class: 'primary',
-            onclick: () => { idx++; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); },
-          }, 'Next word →'));
+      const alreadySaved = state.cards.some((c) => c.it.toLowerCase() === w.it.toLowerCase());
 
-      stage.replaceChildren(
-        h('div', { class: 'between q-meta' },
-          h('div', { class: 'row' },
-            h('span', { class: 'badge green' }, `Meet ${set.title}`),
-            h('span', { class: 'hint' }, `${set.words.length} words · ~2 min`)),
-          h('div', { class: 'row' },
-            h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { cardAbort.abort(); runSetQuiz(setIdx); } }, 'Skip to quiz'),
-            h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { cardAbort.abort(); renderSets(); } }, icon('close'), 'All sets'))),
-        h('div', { class: 'flashcard-stage' },
-          meter(idx + 1, set.words.length),
+      const topbar = lessonTopbar({
+        value: idx + 1,
+        max: set.words.length,
+        signal: cardAbort.signal,
+        menuItems: [
+          { icon: 'book', label: `Grammar: ${unit.grammar.title}`, onclick: () => openGrammarSheet(unit.grammar) },
+          { icon: 'arrowRight', label: 'Skip to quiz', onclick: () => { exitIntro(); runSetQuiz(setIdx); } },
+        ],
+        onExit: () => { exitIntro(); renderSets(); },
+      });
+
+      const heading = idx === 0 && setIdx === 0
+        ? `Welcome to ${unit.title}! 🎉`
+        : `${set.title} · Word ${idx + 1} of ${set.words.length}`;
+
+      const card = mediaCard({
+        text: w.it,
+        sceneKey: sceneKey + idx,
+        emblem,
+        saved: alreadySaved,
+        signal: cardAbort.signal,
+        autoPlay: true,
+        onBookmark: async (wasSaved) => {
+          if (wasSaved) {
+            toast('Already saved in your Words deck.');
+            return true;
+          }
+          await api.addCards([w], unit.id, set.core ? 'course' : 'ai');
+          await refresh();
+          toast(`Saved "${w.it}" to your Words.`);
+          return true;
+        },
+      });
+
+      const nextAction = () => {
+        if (isLast) {
+          exitIntro();
+          runSetQuiz(setIdx);
+        } else {
+          idx++;
+          drawCard();
+        }
+      };
+
+      const continueBtn = h('button', {
+        type: 'button',
+        class: 'lesson-cta',
+        onclick: nextAction,
+      }, isLast ? `Practice these ${set.words.length} words` : 'Continue');
+
+      const backLink = idx > 0
+        ? h('button', {
+          type: 'button',
+          class: 'quiet sm-btn',
+          onclick: () => { idx--; drawCard(); },
+        }, '← Previous word')
+        : null;
+
+      const screen = h('div', { class: 'lesson-screen' },
+        topbar,
+        h('div', { class: 'lesson-body anim-in' },
+          h('h2', { class: 'lesson-heading' }, heading),
           card,
-          nav));
+          h('div', { class: 'lesson-intro-copy' },
+            h('p', { class: 'lesson-intro-it', lang: 'it' }, w.it),
+            h('p', { class: 'lesson-intro-en' }, w.en))),
+        h('div', { class: 'lesson-dock' },
+          continueBtn,
+          backLink ? h('div', { class: 'lesson-dock-sub' }, backLink) : null));
+
+      stage.replaceChildren(screen);
+      continueBtn.focus();
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); nextAction(); }
+        else if (e.key === 'ArrowLeft' && idx > 0) { e.preventDefault(); idx--; drawCard(); }
+        else if (e.key.toLowerCase() === 'r') card.play();
+      }, { signal: cardAbort.signal });
     };
 
-    window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT') return;
-      if (e.code === 'Space') { e.preventDefault(); flipped = !flipped; drawCard(); }
-      else if (e.key === 'ArrowRight') {
-        if (idx < set.words.length - 1) { idx++; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); }
-        else { cardAbort.abort(); runSetQuiz(setIdx); }
-      } else if (e.key === 'ArrowLeft' && idx > 0) { idx--; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); }
-      else if (e.key.toLowerCase() === 'r') speak(set.words[idx].it).catch(() => {});
-    }, { signal: cardAbort.signal });
-
-    speak(set.words[0].it).catch(() => {});
     drawCard();
   };
 
@@ -817,6 +888,7 @@ function drillsStep(body, unit) {
       signal,
       grammar: unit.grammar,
       title: item.title,
+      ...unitScene(unit),
       onExit: () => drawPicker(),
     });
     if (score === null || signal.aborted) return;
@@ -843,8 +915,9 @@ function drillsStep(body, unit) {
   });
 
   const runQuickMix = guard(async () => {
+    const pool = drillDistractors(unit);
     const questions = shuffle([
-      ...shuffle(unit.drills).slice(0, 2).map((d) => ({ type: 'cloze', ...d })),
+      ...shuffle(unit.drills).slice(0, 2).map((d) => clozeChoiceQuestion(d, pool)),
       ...shuffle(unit.phrases).slice(0, 2).map((p) => ({ type: 'order', ...p })),
       ...shuffle(unit.phrases).slice(2, 4).map((p) => ({ type: 'dictation', ...p })),
     ]);
@@ -852,6 +925,7 @@ function drillsStep(body, unit) {
       signal,
       grammar: unit.grammar,
       title: 'Quick mixed round · 6 prompts',
+      ...unitScene(unit),
       onExit: () => drawPicker(),
     });
     if (score === null || signal.aborted) return;
@@ -900,78 +974,174 @@ function drillsStep(body, unit) {
   drawPicker();
 }
 
-// --- Speak Step (Saves progress after every single phrase!) ---
+// --- Speak Step (Full-screen Busuu-style speaking lesson, saves after every phrase) ---
 
 function speakStep(body, unit) {
+  const { signal } = page;
+  const { sceneKey, emblem } = unitScene(unit);
   const saved = roundsOf(unit, 'speak');
   const best = unit.phrases.map((_, i) => (`p-${i}` in saved ? saved[`p-${i}`] : null));
   const outcomes = unit.phrases.map(() => null);
   const firstTodo = best.findIndex((b) => b === null);
   let active = firstTodo >= 0 ? firstTodo : 0;
+  let retrying = false;
+  let stepAbort = new AbortController();
+
+  const exitSpeak = () => {
+    stepAbort.abort();
+    stopSpeaking();
+    setLessonMode(false);
+  };
+  signal.addEventListener('abort', exitSpeak, { once: true });
+  setLessonMode(true);
 
   const draw = () => {
+    stepAbort.abort();
+    stepAbort = new AbortController();
+    stopSpeaking();
+
     const phrase = unit.phrases[active];
     const doneCount = best.filter((b) => b !== null).length;
     const allDone = doneCount === unit.phrases.length;
     const avg = allDone ? best.reduce((a, b) => a + b, 0) / best.length : 0;
+    const outcome = retrying ? null : outcomes[active];
+    const alreadySavedCard = state.cards.some((c) => c.it.toLowerCase() === phrase.it.toLowerCase());
 
-    const dots = h('div', { class: 'speak-dots', role: 'tablist', 'aria-label': 'Phrases' },
+    const topbar = lessonTopbar({
+      value: Math.max(doneCount, active),
+      max: unit.phrases.length,
+      signal: stepAbort.signal,
+      menuItems: [
+        { icon: 'book', label: `Grammar: ${unit.grammar.title}`, onclick: () => openGrammarSheet(unit.grammar) },
+        active > 0 ? { icon: 'refresh', label: 'Previous phrase', onclick: () => { active--; retrying = false; draw(); } } : null,
+        active < unit.phrases.length - 1 ? { icon: 'arrowRight', label: 'Skip to next phrase', onclick: () => { active++; retrying = false; draw(); } } : null,
+      ],
+      onExit: () => { exitSpeak(); location.hash = `#/unit/${unit.id}/drills`; },
+    });
+
+    const dots = h('div', { class: 'lesson-dots', role: 'tablist', 'aria-label': 'Phrases' },
       unit.phrases.map((_, i) => h('button', {
         type: 'button',
         class: [i === active ? 'active' : '', best[i] !== null ? 'done' : ''].join(' ').trim() || null,
-        onclick: () => { active = i; draw(); },
-      }, best[i] !== null ? `${i + 1} ✓` : String(i + 1))));
+        'aria-label': `Phrase ${i + 1}${best[i] !== null ? ' (saved)' : ''}`,
+        onclick: () => { active = i; retrying = false; draw(); },
+      }, best[i] !== null ? icon('check') : String(i + 1))));
 
-    const resultBox = h('div', { role: 'status' });
-    if (outcomes[active]) {
-      const o = outcomes[active];
-      const extra = o.extra.length ? ` Extra words: ${o.extra.join(' ')}.` : '';
-      resultBox.append(speechResult(o), h('p', { class: 'hint' }, `${Math.round(o.score * 100)}% understood.${extra}`));
-    } else if (best[active] !== null) {
-      resultBox.append(h('p', { class: 'hint' }, `Saved best score: ${Math.round(best[active] * 100)}%. Speak again anytime to beat it.`));
-    }
-
-    const mic = micButton({
-      label: best[active] !== null ? 'Try again' : 'Speak',
-      onresult: guard(async (heard) => {
-        const outcome = compareSpeech(phrase.it, heard.text, heard.words);
-        outcomes[active] = outcome;
-        best[active] = Math.max(best[active] ?? 0, outcome.score);
-        await saveRound(unit.id, 'speak', `p-${active}`, best[active]);
-        if (best.every((b) => b !== null)) {
-          const score = best.reduce((a, b) => a + b, 0) / best.length;
-          await saveStep(unit.id, 'speak', score);
+    const card = mediaCard({
+      text: phrase.it,
+      sceneKey: sceneKey + active,
+      emblem,
+      compact: true,
+      saved: alreadySavedCard,
+      signal: stepAbort.signal,
+      autoPlay: !outcome,
+      onBookmark: async (wasSaved) => {
+        if (wasSaved) {
+          toast('Already saved in your Words deck.');
+          return true;
         }
-        draw();
-      }),
+        await api.addCards([phrase], unit.id, 'course');
+        await refresh();
+        toast('Saved phrase to your Words.');
+        return true;
+      },
     });
 
-    const card = h('section', { class: 'q-card anim-in' },
-      h('p', { class: 'kind' }, `Phrase ${active + 1} of ${unit.phrases.length}`),
-      h('p', { class: 'phrase', lang: 'it' }, phrase.it),
-      h('p', { class: 'lead' }, phrase.en),
-      h('div', { class: 'row' }, playButton(phrase.it), playButton(phrase.it, { slow: true }), mic),
-      resultBox);
+    // Phrase area: shows target phrase before speaking, and transforms in-place into color-coded word feedback!
+    const phraseBlock = outcome
+      ? h('div', { class: 'lesson-speak-phrase' },
+        speechResult(outcome),
+        h('p', { class: 'lesson-translation' }, phrase.en))
+      : h('div', { class: 'lesson-speak-phrase' },
+        h('p', { class: 'lesson-phrase', lang: 'it' }, phrase.it),
+        h('p', { class: 'lesson-translation' }, phrase.en),
+        best[active] !== null
+          ? h('p', { class: 'lesson-saved-note' }, `Saved best: ${Math.round(best[active] * 100)}% — speak again to beat it`)
+          : null);
 
-    const nav = h('div', { class: 'between' },
-      h('button', { type: 'button', disabled: active === 0, onclick: () => { active--; draw(); } }, '← Previous'),
-      allDone
-        ? h('a', { class: 'button primary', href: `#/unit/${unit.id}/chat` }, `Next: Talk (${Math.round(avg * 100)}%)`, icon('arrowRight'))
+    let dockContent;
+    if (outcome) {
+      const ok = outcome.score >= PASS;
+      const pct = Math.round(outcome.score * 100);
+      const extra = outcome.extra.length ? ` Extra words: ${outcome.extra.join(' ')}.` : '';
+      const isLast = active === unit.phrases.length - 1;
+
+      const continueBtn = allDone && isLast
+        ? h('a', {
+          class: `lesson-cta ${ok ? 'good' : ''}`.trim(),
+          href: `#/unit/${unit.id}/chat`,
+          onclick: () => exitSpeak(),
+        }, `Continue to Talk (${Math.round(avg * 100)}%)`)
         : h('button', {
           type: 'button',
-          class: outcomes[active] ? 'primary' : null,
-          disabled: active === unit.phrases.length - 1,
-          onclick: () => { active++; draw(); },
-        }, 'Next phrase →'));
+          class: `lesson-cta ${ok ? 'good' : 'bad'}`,
+          onclick: () => {
+            if (!isLast) { active++; retrying = false; draw(); }
+            else {
+              const nextUndone = best.findIndex((b) => b === null);
+              if (nextUndone >= 0) { active = nextUndone; retrying = false; draw(); }
+              else { exitSpeak(); location.hash = `#/unit/${unit.id}/chat`; }
+            }
+          },
+        }, isLast && !allDone ? 'Next unfinished phrase' : 'Continue');
 
-    body.replaceChildren(
-      h('div', { class: 'between q-meta' },
-        h('p', { class: 'hint' }, 'Listen, then say it out loud. Each phrase saves automatically — do as many as you want right now.'),
-        h('span', { class: 'badge green' }, `${doneCount} / ${unit.phrases.length} saved`)),
-      meter(doneCount, unit.phrases.length),
+      const retryBtn = h('button', {
+        type: 'button',
+        class: 'lesson-cta-secondary',
+        onclick: () => { retrying = true; draw(); },
+      }, icon('refresh'), 'Try again');
+
+      dockContent = h('div', { class: `lesson-feedback anim-in ${ok ? 'good' : 'bad'}`, role: 'status' },
+        h('div', { class: 'lesson-feedback-head' },
+          h('span', { class: 'lesson-feedback-ic' }, icon(ok ? 'check' : 'mic')),
+          h('strong', {}, ok ? `Great pronunciation · ${pct}%` : `${pct}% understood — almost there`)),
+        extra ? h('p', { class: 'lesson-feedback-note' }, extra) : null,
+        h('div', { class: 'lesson-feedback-actions' }, retryBtn, continueBtn));
+    } else {
+      const mic = lessonMicButton({
+        label: best[active] !== null ? 'Tap to try again' : 'Tap to speak',
+        onresult: guard(async (heard) => {
+          const result = compareSpeech(phrase.it, heard.text, heard.words);
+          outcomes[active] = result;
+          retrying = false;
+          best[active] = Math.max(best[active] ?? 0, result.score);
+          await saveRound(unit.id, 'speak', `p-${active}`, best[active]);
+          if (best.every((b) => b !== null)) {
+            const score = best.reduce((a, b) => a + b, 0) / best.length;
+            await saveStep(unit.id, 'speak', score);
+          }
+          draw();
+        }),
+      });
+
+      const subRow = h('div', { class: 'lesson-dock-sub' },
+        active > 0
+          ? h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { active--; retrying = false; draw(); } }, '← Previous')
+          : null,
+        allDone
+          ? h('a', { class: 'quiet sm-btn', href: `#/unit/${unit.id}/chat`, onclick: () => exitSpeak() }, 'Next: Talk →')
+          : (active < unit.phrases.length - 1
+            ? h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { active++; retrying = false; draw(); } }, 'Skip for now →')
+            : null));
+
+      dockContent = h('div', { class: 'lesson-speak-dock' }, mic, subRow);
+    }
+
+    const screen = h('div', { class: 'lesson-screen' },
+      topbar,
       dots,
-      card,
-      nav);
+      h('div', { class: 'lesson-body anim-in' },
+        h('h2', { class: 'lesson-heading' }, 'Say this out loud.'),
+        card,
+        phraseBlock),
+      h('div', { class: 'lesson-dock' }, dockContent));
+
+    body.replaceChildren(screen);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: stepAbort.signal });
   };
   draw();
 }
@@ -1736,6 +1906,7 @@ async function updateStatus() {
 }
 
 function route() {
+  setLessonMode(false);
   if (!currentUser || !state) {
     authView();
     return;

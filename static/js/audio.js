@@ -2,19 +2,43 @@ import { api } from './api.js';
 
 // --- Playback: a queue, so sentences can be fetched ahead and spoken in order ---
 
-let current = null; // { abort, audio, chain }
+let current = null; // { abort, audio, chain, owner }
+const playbackListeners = new Set();
+
+function emitPlayback(state) {
+  for (const fn of playbackListeners) {
+    try { fn(state); } catch { /* ignore */ }
+  }
+}
+
+export function onPlaybackState(fn) {
+  playbackListeners.add(fn);
+  return () => playbackListeners.delete(fn);
+}
 
 export function stopSpeaking() {
   if (!current) return;
+  const owner = current.owner;
   current.abort.abort();
   current.audio?.pause();
   current.finish?.();
   current = null;
+  emitPlayback({ playing: false, progress: 0, owner, text: null });
 }
 
 // iPhones only allow sound from an element that was first played during a tap. So there is one
 // shared element, unlocked with a moment of silence on the first tap.
 const player = new Audio();
+player.addEventListener('timeupdate', () => {
+  if (!current || !player.duration || !Number.isFinite(player.duration)) return;
+  emitPlayback({
+    playing: !player.paused,
+    progress: Math.min(1, Math.max(0, player.currentTime / player.duration)),
+    owner: current.owner,
+    text: current.text ?? null,
+  });
+});
+
 function unlock() {
   document.removeEventListener('click', unlock, true);
   const header = [0x46464952, 38, 0x45564157, 0x20746d66, 16, 0x10001, 8000, 16000, 0x100002, 0x61746164, 2];
@@ -24,30 +48,44 @@ function unlock() {
 }
 document.addEventListener('click', unlock, true);
 
-function play(session, blob) {
+function play(session, blob, text) {
   if (session.abort.signal.aborted) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const audio = player;
     audio.src = url;
-    const done = () => { URL.revokeObjectURL(url); resolve(); };
+    session.text = text;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      if (current === session) {
+        emitPlayback({ playing: false, progress: 0, owner: session.owner, text });
+      }
+      resolve();
+    };
     session.audio = audio;
     session.finish = done;
-    audio.onended = done;
+    audio.onended = () => {
+      if (current === session) emitPlayback({ playing: false, progress: 1, owner: session.owner, text });
+      done();
+    };
     audio.onerror = done;
+    emitPlayback({ playing: true, progress: 0, owner: session.owner, text });
     audio.play().catch((error) => { done(); if (error.name === 'NotAllowedError') reject(error); });
   });
 }
 
-export function speechQueue() {
+export function speechQueue(owner = null) {
   stopSpeaking();
-  const session = { abort: new AbortController(), chain: Promise.resolve() };
+  const session = { abort: new AbortController(), chain: Promise.resolve(), owner };
   current = session;
   return {
     add(text, slow = false) {
       const clip = api.tts(text, slow, session.abort.signal);
       clip.catch(() => {}); // reported through the chain below
-      session.chain = session.chain.then(async () => play(session, await clip));
+      session.chain = session.chain.then(async () => play(session, await clip, text));
       session.chain.catch(() => {});
     },
     // Resolves true when everything was spoken, false when it was interrupted.
@@ -62,10 +100,14 @@ export function speechQueue() {
   };
 }
 
-export function speak(text, slow = false) {
-  const queue = speechQueue();
+export function speak(text, slow = false, owner = null) {
+  const queue = speechQueue(owner);
   queue.add(text, slow);
   return queue.finished();
+}
+
+export function isSpeakingOwner(owner) {
+  return Boolean(current && current.owner === owner && current.audio && !current.audio.paused);
 }
 
 // --- Recording ---
