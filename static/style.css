@@ -79,6 +79,7 @@ body {
   font: 1rem/1.55 var(--font-sans);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 h1, h2, h3 {
@@ -676,7 +677,8 @@ textarea {
   width: 100%;
   resize: vertical;
 }
-input[type="text"], input[type="search"] { width: 100%; }
+input[type="text"], input[type="search"], select { width: 100%; max-width: 100%; min-width: 0; }
+select { text-overflow: ellipsis; }
 input[type="text"]:focus, input[type="search"]:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--blue);
@@ -732,8 +734,16 @@ kbd {
 }
 .complete-card .badge { margin-bottom: .6rem; }
 
-.fields { display: grid; gap: .55rem; justify-items: start; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; justify-items: start; }
+.fields > * { max-width: 100%; min-width: 0; }
 .fields label { margin-top: .45rem; font-weight: 700; font-size: .9rem; }
+.fields .row { width: 100%; }
+.fields .row .quiet.sm-btn {
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: .3rem .75rem;
+}
+.fields .row .quiet.sm-btn:hover { background: var(--blue-soft); }
 .qr { display: block; width: 14rem; max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--rule); }
 .plain { list-style: none; padding: 0; margin: 0; }
 
