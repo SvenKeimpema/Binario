@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkTyped, compareSpeech, normalize, numberToItalian, takeSentences } from '../static/js/text.js';
+import { checkTyped, chunkItems, compareSpeech, diffTyped, normalize, numberToItalian, takeSentences } from '../static/js/text.js';
 
 test('numbers are spelled the Italian way', () => {
   const cases = { 0: 'zero', 21: 'ventuno', 28: 'ventotto', 32: 'trentadue', 100: 'cento',
@@ -47,4 +47,19 @@ test('typed answers forgive accents and a left-out article, not a wrong one', ()
 test('sentences are cut from a stream only when complete', () => {
   assert.deepEqual(takeSentences('Ciao! Come stai? Io s'), { sentences: ['Ciao!', 'Come stai?'], rest: 'Io s' });
   assert.deepEqual(takeSentences('Ciao'), { sentences: [], rest: 'Ciao' });
+});
+
+test('chunkItems balances sets without tiny orphan chunks', () => {
+  assert.deepEqual(chunkItems([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], 5).map((c) => c.length), [5, 5, 4]);
+  assert.deepEqual(chunkItems([1, 2, 3, 4, 5, 6], 5).map((c) => c.length), [3, 3]);
+  assert.deepEqual(chunkItems([], 5), []);
+});
+
+test('diffTyped highlights wrong, missing, and extra words', () => {
+  assert.deepEqual(diffTyped('Vorrei un caffè', 'vorrei una caffe'), [
+    { text: 'Vorrei', status: 'ok' },
+    { text: 'un', got: 'una', status: 'wrong' },
+    { text: 'caffè', status: 'ok' },
+  ]);
+  assert.deepEqual(diffTyped('il mio amico', 'il amico')[1], { text: 'mio', status: 'missing' });
 });

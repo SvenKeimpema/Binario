@@ -17,7 +17,7 @@ from . import course, tutor
 from .bridge import WorkerError, bridge
 from .phone import COOKIE, Phone
 from .speech import VOICES, speech
-from .store import Store
+from .store import DuplicateCardError, Store
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("ITALIAN_HOST", "127.0.0.1")
@@ -28,7 +28,10 @@ ALLOWED_HOSTS = {
     if h.strip()
 }
 MAX_AUDIO = 20 * 1024 * 1024
-store = Store(Path(os.environ.get("ITALIAN_DB", ROOT / "data" / "progress.db")))
+store = Store(
+    Path(os.environ.get("ITALIAN_DB", ROOT / "data" / "progress.db")),
+    pg_url=os.environ.get("PG_1_URL"),
+)
 phone = Phone(store.path.parent)
 speech_error: str | None = None
 
@@ -135,6 +138,13 @@ class Progress(BaseModel):
     score: float = Field(ge=0, le=1)
 
 
+class RoundProgress(BaseModel):
+    unit: str = Field(max_length=20)
+    step: Literal["learn", "words", "drills", "speak"]
+    round_key: str = Field(min_length=1, max_length=40)
+    score: float = Field(ge=0, le=1)
+
+
 class Word(BaseModel):
     it: str = Field(min_length=1, max_length=200)
     en: str = Field(min_length=1, max_length=200)
@@ -157,6 +167,11 @@ class Settings(BaseModel):
     level: Level | None = None
 
 
+class BackupRestore(BaseModel):
+    mode: Literal["merge", "replace"] = "merge"
+    backup: dict
+
+
 @app.get("/api/course")
 def get_course():
     return {"units": course.units(), "voices": VOICES}
@@ -166,9 +181,11 @@ def get_course():
 def get_state():
     return {
         "progress": store.progress(),
+        "rounds": store.rounds(),
         "cards": store.cards(),
         "activity": store.activity(),
         "settings": store.settings(),
+        "storage": "postgres" if store.is_pg else "sqlite",
     }
 
 
@@ -217,6 +234,14 @@ def post_progress(body: Progress):
     return {"ok": True}
 
 
+@app.post("/api/progress/round")
+def post_round_progress(body: RoundProgress):
+    if course.unit(body.unit) is None:
+        raise HTTPException(404, "Unknown unit")
+    store.save_round(body.unit, body.step, body.round_key, body.score)
+    return {"ok": True}
+
+
 @app.post("/api/settings")
 def post_settings(body: Settings):
     values = body.model_dump(exclude_none=True)
@@ -247,15 +272,35 @@ def delete_card(card_id: int):
 
 @app.patch("/api/cards/{card_id}")
 def patch_card(card_id: int, body: Word):
-    import sqlite3
-
     try:
         updated = store.update_card(card_id, body.it.strip(), body.en.strip())
-    except sqlite3.IntegrityError as error:
+    except DuplicateCardError as error:
         raise HTTPException(409, "That Italian word is already in your collection.") from error
     if updated is None:
         raise HTTPException(404, "Unknown card")
     return updated
+
+
+@app.get("/api/backup")
+def get_backup(download: bool = False):
+    data = store.export_backup()
+    headers = {}
+    if download:
+        day = data["exported_at"][:10]
+        headers["Content-Disposition"] = f'attachment; filename="binario-backup-{day}.json"'
+    return JSONResponse(data, headers=headers)
+
+
+@app.post("/api/backup/restore")
+def post_backup_restore(body: BackupRestore):
+    data = body.backup
+    if data.get("version") != 1 or not isinstance(data.get("cards", []), list) or not isinstance(data.get("progress", []), list):
+        raise HTTPException(422, "That file is not a valid Binario backup.")
+    try:
+        restored = store.restore_backup(data, mode=body.mode)
+    except (KeyError, TypeError, ValueError) as error:
+        raise HTTPException(422, f"Backup file has invalid entries: {error}") from error
+    return {"ok": True, "restored": restored}
 
 
 @app.get("/api/phone")

@@ -24,6 +24,9 @@ export const api = {
   health: () => json(request('/api/health')),
   phone: () => json(request('/api/phone')),
   progress: (unit, step, score) => json(send('/api/progress', { unit, step, score })),
+  roundProgress: (unit, step, round_key, score) => json(send('/api/progress/round', { unit, step, round_key, score })),
+  backup: () => json(request('/api/backup')),
+  restoreBackup: (backup, mode = 'merge') => json(send('/api/backup/restore', { backup, mode })),
   settings: (values) => json(send('/api/settings', values)),
   addCards: (words, unit, source) => json(send('/api/cards', { words, unit, source })),
   updateCard: (id, it, en) => json(request(`/api/cards/${id}`, {

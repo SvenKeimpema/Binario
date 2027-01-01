@@ -1,6 +1,6 @@
 import { speak, stopSpeaking } from './audio.js';
 import { checkTyped, compareSpeech, shuffle, tokens } from './text.js';
-import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult } from './ui.js';
+import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult, typedDiffNode } from './ui.js';
 
 // Every question renders into `box` and calls answer(ok, solution, note, extra) exactly once.
 
@@ -22,13 +22,13 @@ function typed(box, { expected, solution = expected, answer, label = 'Your answe
     placeholder: 'Type in Italian…', 'aria-label': label,
   });
   const hintBox = h('div', { class: 'hint-box', hidden: true });
-  const finish = (ok, note) => {
+  const finish = (ok, note, extra = null) => {
     if (done) return;
     done = true;
     input.disabled = true;
     form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     extras.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    answer(ok, solution, note);
+    answer(ok, solution, note, extra);
   };
   const accents = h('div', { class: 'accents' }, ['à', 'è', 'é', 'ì', 'ò', 'ù'].map((c) => h('button', {
     type: 'button', 'aria-label': `Insert ${c}`,
@@ -39,7 +39,8 @@ function typed(box, { expected, solution = expected, answer, label = 'Your answe
       event.preventDefault();
       if (!input.value.trim()) return;
       const result = checkTyped(expected, input.value);
-      finish(result.ok, result.note);
+      const diff = result.ok ? null : typedDiffNode(expected, input.value);
+      finish(result.ok, result.note, diff);
     },
   }, input, h('button', { type: 'submit', class: 'primary' }, 'Check'));
   const extras = h('div', { class: 'row' },
@@ -84,6 +85,63 @@ const types = {
       if (done || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
+      else if (e.key.toLowerCase() === 'r') speak(q.it).catch(() => {});
+    }, { signal: keySignal });
+    speak(q.it).catch(() => {});
+  },
+  choice_it(box, q, answer, keySignal) {
+    let done = false;
+    box.append(...prompt('Choose the Italian', q.en));
+    const pick = (option) => {
+      if (done) return;
+      done = true;
+      buttons.forEach((b, idx) => {
+        b.disabled = true;
+        if (q.options[idx] === q.it) b.classList.add('right');
+      });
+      if (option !== q.it) buttons[q.options.indexOf(option)].classList.add('wrong');
+      speak(q.it).catch(() => {});
+      answer(option === q.it, `${q.it} = ${q.en}`);
+    };
+    const buttons = q.options.map((option, i) => h('button', {
+      type: 'button',
+      onclick: () => pick(option),
+    }, h('kbd', {}, String(i + 1)), h('span', { lang: 'it' }, option)));
+    box.append(h('div', { class: 'options' }, buttons));
+    window.addEventListener('keydown', (e) => {
+      if (done || e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
+    }, { signal: keySignal });
+  },
+  listen_choice(box, q, answer, keySignal) {
+    let done = false;
+    box.append(
+      h('p', { class: 'kind' }, 'Listen and pick the meaning'),
+      h('div', { class: 'listen-stage' },
+        playButton(q.it, { label: 'Listen' }),
+        playButton(q.it, { slow: true, label: 'Slow' }),
+        h('span', { class: 'hint' }, 'Press R to replay')));
+    const pick = (option) => {
+      if (done) return;
+      done = true;
+      buttons.forEach((b, idx) => {
+        b.disabled = true;
+        if (q.options[idx] === q.en) b.classList.add('right');
+      });
+      if (option !== q.en) buttons[q.options.indexOf(option)].classList.add('wrong');
+      answer(option === q.en, `${q.it} = ${q.en}`);
+    };
+    const buttons = q.options.map((option, i) => h('button', {
+      type: 'button',
+      onclick: () => pick(option),
+    }, h('kbd', {}, String(i + 1)), h('span', {}, option)));
+    box.append(h('div', { class: 'options' }, buttons));
+    window.addEventListener('keydown', (e) => {
+      if (done || e.metaKey || e.ctrlKey || e.altKey) return;
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < q.options.length) { e.preventDefault(); pick(q.options[idx]); }
+      else if (e.key.toLowerCase() === 'r') speak(q.it).catch(() => {});
     }, { signal: keySignal });
     speak(q.it).catch(() => {});
   },
@@ -175,11 +233,12 @@ const types = {
 };
 
 // Runs the questions one by one. Missed ones come back once at the end when `retry` is on.
-// Resolves to the share answered correctly the first time.
-export function runQuestions(root, questions, { retry = true, signal, grammar = null } = {}) {
+// Resolves to the share answered correctly the first time (or null if exited early).
+export function runQuestions(root, questions, { retry = true, signal, grammar = null, title = null, onExit = null } = {}) {
   return new Promise((resolve) => {
     const queue = questions.map((q) => ({ q, first: true }));
     let right = 0;
+    let streak = 0;
     let position = 0;
     let qAbort = new AbortController();
 
@@ -199,18 +258,30 @@ export function runQuestions(root, questions, { retry = true, signal, grammar = 
       if (position === queue.length) { resolve(right / questions.length); return; }
       const { q, first } = queue[position++];
       const bar = meter(position - 1, queue.length);
-      const header = h('div', { class: 'between' },
-        h('span', { class: 'hint' }, `Question ${position} of ${queue.length}`),
-        !first ? h('span', { class: 'badge amber' }, 'Reviewing missed') : null);
-      const box = h('section', { class: 'q-card' });
+      const header = h('div', { class: 'between q-meta' },
+        h('div', { class: 'row' },
+          title ? h('span', { class: 'badge' }, title) : null,
+          h('span', { class: 'hint' }, `${position} of ${queue.length}`),
+          !first ? h('span', { class: 'badge amber' }, 'Reviewing missed') : null,
+          streak >= 2 ? h('span', { class: 'badge green' }, icon('flame'), `${streak} in a row`) : null),
+        onExit ? h('button', {
+          type: 'button', class: 'quiet sm-btn',
+          onclick: () => { qAbort.abort(); stopSpeaking(); resolve(null); onExit(); },
+        }, icon('close'), 'Exit') : null);
+      const box = h('section', { class: 'q-card anim-in' });
       const result = h('div', { class: 'result', role: 'status' });
       root.replaceChildren(header, bar, cheatSheet, box, result);
       types[q.type](box, q, (ok, solution, note, extra) => {
-        if (ok && first) right++;
-        if (!ok && first && retry) queue.push({ q, first: false });
+        if (ok) {
+          streak++;
+          if (first) right++;
+        } else {
+          streak = 0;
+          if (first && retry) queue.push({ q, first: false });
+        }
         const go = h('button', { type: 'button', class: 'primary', onclick: next }, 'Continue', h('kbd', {}, '↵'));
-        result.className = `result ${ok ? 'good' : 'bad'}`;
-        result.append(h('div', {},
+        result.className = `result anim-in ${ok ? 'good' : 'bad'}`;
+        result.append(h('div', { class: 'result-body' },
           h('strong', {}, ok ? 'Correct!' : 'Not quite'),
           extra ?? null,
           h('p', { lang: 'it' }, solution),
@@ -226,4 +297,14 @@ export function runQuestions(root, questions, { retry = true, signal, grammar = 
 export function choiceQuestion(word, pool) {
   const others = shuffle([...new Set(pool.map((w) => w.en))].filter((en) => en !== word.en)).slice(0, 3);
   return { type: 'choice', ...word, options: shuffle([word.en, ...others]) };
+}
+
+export function choiceItQuestion(word, pool) {
+  const others = shuffle([...new Set(pool.map((w) => w.it))].filter((it) => it !== word.it)).slice(0, 3);
+  return { type: 'choice_it', ...word, options: shuffle([word.it, ...others]) };
+}
+
+export function listenQuestion(word, pool) {
+  const others = shuffle([...new Set(pool.map((w) => w.en))].filter((en) => en !== word.en)).slice(0, 3);
+  return { type: 'listen_choice', ...word, options: shuffle([word.en, ...others]) };
 }

@@ -4,6 +4,7 @@ import tempfile
 from collections import Counter
 
 os.environ["ITALIAN_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["PG_1_URL"] = ""
 os.environ["ITALIAN_NO_WARMUP"] = "1"
 os.environ["ITALIAN_OLLAMA_URL"] = "http://127.0.0.1:9"  # nothing listens here
 
@@ -61,6 +62,85 @@ def test_progress_keeps_the_best_score(tmp_path):
     store.save_progress("a1-01", "drills", 0.9)
     store.save_progress("a1-01", "drills", 0.4)
     assert store.progress() == {"a1-01": {"drills": 0.9}}
+
+
+def test_round_progress_persists_and_keeps_best():
+    assert client.post("/api/progress/round", json={"unit": "a1-01", "step": "words", "round_key": "set-1", "score": 0.85}).status_code == 200
+    assert client.post("/api/progress/round", json={"unit": "a1-01", "step": "words", "round_key": "set-1", "score": 0.5}).status_code == 200
+    assert client.post("/api/progress/round", json={"unit": "nope", "step": "words", "round_key": "set-1", "score": 1}).status_code == 404
+    state = client.get("/api/state").json()
+    assert state["rounds"]["a1-01"]["words"]["set-1"] == 0.85
+    assert state["storage"] == "sqlite"
+
+
+def test_backup_export_restore_and_snapshots(tmp_path):
+    s1 = Store(tmp_path / "one.db")
+    s1.save_progress("a1-01", "learn", 1.0)
+    s1.save_round("a1-01", "words", "set-1", 0.9)
+    s1.add_cards([{"it": "il pane", "en": "bread"}], "a1-01", "course")
+    snap = s1.snapshot()
+    assert snap is not None and snap.exists()
+
+    exported = s1.export_backup()
+    assert exported["version"] == 1
+    assert len(exported["cards"]) == 1
+
+    # Merge into a second store with its own card keeps both cards and highest scores.
+    s2 = Store(tmp_path / "two.db")
+    s2.save_progress("a1-01", "learn", 0.5)
+    s2.add_cards([{"it": "il vino", "en": "wine"}], "a1-02", "course")
+    s2.restore_backup(exported, mode="merge")
+    assert s2.progress()["a1-01"]["learn"] == 1.0
+    assert s2.rounds()["a1-01"]["words"]["set-1"] == 0.9
+    assert {c["it"] for c in s2.cards()} == {"il pane", "il vino"}
+
+    # Replace mode wipes existing rows and restores only the backup.
+    s2.restore_backup(exported, mode="replace")
+    assert [c["it"] for c in s2.cards()] == ["il pane"]
+
+    # API endpoints validate and restore cleanly.
+    res = client.get("/api/backup?download=1")
+    assert res.status_code == 200 and "attachment" in res.headers["content-disposition"]
+    assert client.post("/api/backup/restore", json={"mode": "merge", "backup": {"version": 99}}).status_code == 422
+    ok = client.post("/api/backup/restore", json={"mode": "merge", "backup": exported})
+    assert ok.status_code == 200 and ok.json()["restored"]["cards"] == 1
+    # Clean up the shared test DB so later tests start with an empty cards table.
+    client.post("/api/backup/restore", json={"mode": "replace", "backup": {"version": 1, "progress": [], "rounds": [], "cards": [], "activity": []}})
+
+
+def test_postgres_dialect_and_pg_url_wiring(tmp_path, monkeypatch):
+    import psycopg
+
+    executed: list[str] = []
+
+    class FakeCursor:
+        rowcount = 1
+        def fetchall(self):
+            return []
+        def fetchone(self):
+            return None
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def execute(self, sql, params=None):
+            executed.append(sql)
+            return FakeCursor()
+        def close(self):
+            pass
+
+    monkeypatch.setattr(psycopg, "connect", lambda url, row_factory=None: FakeConn())
+    pg_store = Store(tmp_path / "unused.db", pg_url="postgresql://user:pass@localhost/binario")
+    assert pg_store.is_pg is True
+    assert pg_store.snapshot() is None
+    assert any("SERIAL PRIMARY KEY" in q for q in executed)
+
+    pg_store.save_progress("a1-01", "learn", 1.0)
+    pg_store.save_round("a1-01", "words", "set-1", 0.8)
+    pg_store.add_cards([{"it": "ciao", "en": "hi"}], "a1-01", "course")
+    assert any("GREATEST(" in q and "%s" in q and "?" not in q for q in executed)
 
 
 def test_cards_and_reviews():

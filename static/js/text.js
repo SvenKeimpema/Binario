@@ -140,3 +140,55 @@ export function shuffle(list, random = Math.random) {
   }
   return copy;
 }
+
+// Splits a list into balanced bite-sized chunks (e.g. 14 -> [5, 5, 4]) with no tiny orphan tail.
+export function chunkItems(items, maxSize = 5) {
+  if (!items.length) return [];
+  const count = Math.ceil(items.length / maxSize);
+  const base = Math.floor(items.length / count);
+  const extra = items.length % count;
+  const chunks = [];
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const size = base + (i < extra ? 1 : 0);
+    chunks.push(items.slice(at, at + size));
+    at += size;
+  }
+  return chunks;
+}
+
+// Aligns what the learner typed against the expected Italian at the word level for clear error feedback.
+export function diffTyped(expected, given) {
+  const want = expected.trim().split(/\s+/).filter(Boolean);
+  const got = given.trim().split(/\s+/).filter(Boolean);
+  const same = (a, b) => stripAccents(normalize(a)) === stripAccents(normalize(b));
+  const dp = Array.from({ length: want.length + 1 }, (_, i) =>
+    Array.from({ length: got.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)));
+  for (let i = 1; i <= want.length; i++) {
+    for (let j = 1; j <= got.length; j++) {
+      dp[i][j] = Math.min(
+        dp[i - 1][j - 1] + (same(want[i - 1], got[j - 1]) ? 0 : 1),
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1);
+    }
+  }
+  const parts = [];
+  let i = want.length;
+  let j = got.length;
+  while (i || j) {
+    if (i && j && same(want[i - 1], got[j - 1]) && dp[i][j] === dp[i - 1][j - 1]) {
+      parts.unshift({ text: want[i - 1], status: 'ok' });
+      i--; j--;
+    } else if (i && j && dp[i][j] === dp[i - 1][j - 1] + 1) {
+      parts.unshift({ text: want[i - 1], got: got[j - 1], status: 'wrong' });
+      i--; j--;
+    } else if (i && dp[i][j] === dp[i - 1][j] + 1) {
+      parts.unshift({ text: want[i - 1], status: 'missing' });
+      i--;
+    } else {
+      parts.unshift({ text: got[j - 1], status: 'extra' });
+      j--;
+    }
+  }
+  return parts;
+}

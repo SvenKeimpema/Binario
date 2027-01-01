@@ -9,6 +9,7 @@ services:
       ITALIAN_ALLOWED_HOSTS: "${ITALIAN_ALLOWED_HOSTS:-*}"
       ITALIAN_OLLAMA_URL: "${ITALIAN_OLLAMA_URL:-http://host.docker.internal:11434}"
       ITALIAN_AUTO_DOWNLOAD_MODELS: "${ITALIAN_AUTO_DOWNLOAD_MODELS:-1}"
+      PG_1_URL: "${PG_1_URL:-}"
     volumes:
       - ./data:/app/data
       - ./models:/app/models

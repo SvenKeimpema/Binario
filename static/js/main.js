@@ -1,8 +1,8 @@
 import { api } from './api.js';
 import { releaseMicrophone, speak, stopSpeaking } from './audio.js';
 import { conversation } from './chat.js';
-import { choiceQuestion, runQuestions } from './questions.js';
-import { checkTyped, compareSpeech, shuffle } from './text.js';
+import { choiceItQuestion, choiceQuestion, listenQuestion, runQuestions } from './questions.js';
+import { checkTyped, chunkItems, compareSpeech, shuffle } from './text.js';
 import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult, toast } from './ui.js';
 
 const LEVELS = {
@@ -25,10 +25,101 @@ const today = () => new Date().toLocaleDateString('sv'); // yyyy-mm-dd in local 
 const dueCards = () => state.cards.filter((c) => c.due <= today());
 const unitsOf = (level) => course.units.filter((u) => u.level === level);
 const done = (unit) => state.progress[unit.id] ?? {};
+const roundsOf = (unit, step) => state.rounds?.[unit.id]?.[step] ?? {};
 const passed = (level) => (state.progress[`exam-${level}`]?.exam ?? 0) >= PASS;
 const complete = (unit) => STEP_KEYS.every((s) => s in done(unit));
 const nextUnit = () => course.units.find((u) => !passed(u.level) && !complete(u));
 const nextStepOf = (unit) => STEP_KEYS.find((s) => !(s in done(unit))) ?? 'learn';
+
+function wordSetsOf(unit) {
+  const core = chunkItems(unit.words, 5).map((words, i) => ({
+    key: `set-${i + 1}`,
+    title: `Set ${i + 1}`,
+    words,
+    core: true,
+    minutes: 2,
+  }));
+  const extra = state.cards.filter((c) => c.unit === unit.id && c.source === 'ai');
+  if (extra.length) {
+    core.push({ key: 'set-ai', title: 'Bonus AI words', words: extra, core: false, minutes: 2 });
+  }
+  return core;
+}
+
+function drillRoundsOf(unit) {
+  const mid = Math.ceil(unit.drills.length / 2);
+  return [
+    {
+      key: 'gaps-1',
+      title: 'Grammar Gaps I',
+      desc: 'Fill in the missing Italian word in context',
+      minutes: 1,
+      build: () => unit.drills.slice(0, mid).map((d) => ({ type: 'cloze', ...d })),
+    },
+    {
+      key: 'gaps-2',
+      title: 'Grammar Gaps II',
+      desc: 'More grammar practice in real sentences',
+      minutes: 1,
+      build: () => unit.drills.slice(mid).map((d) => ({ type: 'cloze', ...d })),
+    },
+    {
+      key: 'order',
+      title: 'Sentence Builder',
+      desc: 'Assemble key phrases word by word',
+      minutes: 1,
+      build: () => unit.phrases.slice(0, 3).map((p) => ({ type: 'order', ...p })),
+    },
+    {
+      key: 'dictation',
+      title: 'Listening Dictation',
+      desc: 'Hear Italian spoken and write what you hear',
+      minutes: 2,
+      build: () => unit.phrases.slice(3, 6).map((p) => ({ type: 'dictation', ...p })),
+    },
+  ];
+}
+
+function nextBiteOf(unit) {
+  const step = nextStepOf(unit);
+  if (step === 'learn') {
+    return { step, label: 'Grammar & quick check', meta: '~2 min', href: `#/unit/${unit.id}/learn` };
+  }
+  if (step === 'words') {
+    const sets = wordSetsOf(unit).filter((s) => s.core);
+    const r = roundsOf(unit, 'words');
+    const idx = sets.findIndex((s) => !(s.key in r));
+    const current = sets[idx >= 0 ? idx : 0];
+    return {
+      step,
+      label: `Words · ${current.title} of ${sets.length}`,
+      meta: `${current.words.length} words · ~${current.minutes} min`,
+      href: `#/unit/${unit.id}/words`,
+    };
+  }
+  if (step === 'drills') {
+    const rounds = drillRoundsOf(unit);
+    const r = roundsOf(unit, 'drills');
+    const current = rounds.find((x) => !(x.key in r)) ?? rounds[0];
+    return {
+      step,
+      label: `Practise · ${current.title}`,
+      meta: `3 prompts · ~${current.minutes} min`,
+      href: `#/unit/${unit.id}/drills`,
+    };
+  }
+  if (step === 'speak') {
+    const r = roundsOf(unit, 'speak');
+    const left = unit.phrases.filter((_, i) => !(`p-${i}` in r)).length;
+    return {
+      step,
+      label: `Speak · ${left} ${left === 1 ? 'phrase' : 'phrases'} left`,
+      meta: '~2 min',
+      href: `#/unit/${unit.id}/speak`,
+    };
+  }
+  return { step: 'chat', label: `Talk · ${unit.chat.name}`, meta: `${CHAT_TURNS} turns · ~3 min`, href: `#/unit/${unit.id}/chat` };
+}
 
 // Matches SM-2 schedule in app/store.py so review buttons can preview intervals.
 function previewInterval(card, grade) {
@@ -67,16 +158,57 @@ function initTheme() {
   });
 }
 
+const BACKUP_KEY = 'binario-auto-backup';
+let lastMirrorWeight = -1;
+let recoveryDismissed = false;
+
+function progressWeight(s) {
+  const steps = Object.values(s.progress ?? {}).reduce((n, u) => n + Object.keys(u).length, 0);
+  const rounds = Object.values(s.rounds ?? {}).reduce(
+    (n, u) => n + Object.values(u).reduce((m, r) => m + Object.keys(r).length, 0),
+    0,
+  );
+  return steps + rounds + (s.cards?.length ?? 0);
+}
+
+function readLocalBackup() {
+  try {
+    const raw = localStorage.getItem(BACKUP_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (data?.version !== 1) return null;
+    const count = (data.progress?.length ?? 0) + (data.rounds?.length ?? 0) + (data.cards?.length ?? 0);
+    return count > 0 ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function mirrorToBrowser() {
+  const weight = progressWeight(state);
+  if (weight === 0 || weight === lastMirrorWeight) return;
+  lastMirrorWeight = weight;
+  api.backup().then((snap) => {
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(snap)); } catch { /* quota */ }
+  }).catch(() => {});
+}
+
 async function refresh() {
   state = await api.state();
   const due = dueCards().length;
   const badge = document.getElementById('due');
   badge.textContent = due;
   badge.hidden = !due;
+  mirrorToBrowser();
 }
 
 async function saveStep(unit, step, score) {
   await api.progress(unit, step, Math.min(1, Math.max(0, score)));
+  await refresh();
+}
+
+async function saveRound(unit, step, roundKey, score) {
+  await api.roundProgress(unit, step, roundKey, Math.min(1, Math.max(0, score)));
   await refresh();
 }
 
@@ -121,29 +253,35 @@ function ticks(unit) {
 function pathView() {
   const next = nextUnit();
   const due = dueCards().length;
-  const started = Object.keys(state.progress).length > 0;
+  const started = Object.keys(state.progress).length > 0 || Object.keys(state.rounds ?? {}).length > 0;
   const streak = computeStreak();
   const spoken = state.activity.filter((a) => a.kind === 'spoken').reduce((n, a) => n + a.n, 0);
   const mastered = state.cards.filter((c) => c.interval >= 14).length;
 
   let hero;
   if (next) {
-    const completedSteps = STEP_KEYS.filter((s) => s in done(next)).length;
-    const targetStep = nextStepOf(next);
-    hero = h('section', { class: 'dash-hero' },
-      h('p', { class: 'kind' }, `${LEVELS[next.level][0]} · ${started ? 'Continue your path' : 'Start here'}`),
+    const completed = done(next);
+    const bite = nextBiteOf(next);
+    const stepPills = h('div', { class: 'hero-steps' }, STEP_KEYS.map((k) => h('a', {
+      href: `#/unit/${next.id}/${k}`,
+      class: ['hero-step', k in completed ? 'done' : '', k === bite.step ? 'now' : ''].join(' ').trim(),
+    }, k in completed ? icon('check') : null, STEPS[k])));
+
+    hero = h('section', { class: 'dash-hero anim-in' },
+      h('div', { class: 'between' },
+        h('p', { class: 'kind' }, `${LEVELS[next.level][0]} · Unit ${next.id.slice(-2)} · ${started ? 'Up next' : 'Start here'}`),
+        h('span', { class: 'hero-pill' }, icon('clock'), bite.meta)),
       h('h1', { lang: 'it' }, next.title),
-      h('p', {}, next.subtitle),
-      meter(completedSteps, STEP_KEYS.length),
+      h('p', { class: 'hero-sub' }, `${next.subtitle} — next bite: ${bite.label}.`),
+      stepPills,
       h('div', { class: 'row' },
-        h('a', { class: 'button primary', href: `#/unit/${next.id}/${targetStep}` },
-          completedSteps ? `Continue: ${STEPS[targetStep]}` : 'Start unit', icon('arrowRight')),
-        due ? h('a', { class: 'button ghost-white', href: '#/review' }, `Review ${due} due ${due === 1 ? 'word' : 'words'}`) : null));
+        h('a', { class: 'button primary', href: bite.href }, `Continue: ${bite.label}`, icon('arrowRight')),
+        due ? h('a', { class: 'button ghost-white', href: '#/review' }, `Quick review (${Math.min(due, 10)} of ${due} due)`) : null));
   } else {
-    hero = h('section', { class: 'dash-hero' },
+    hero = h('section', { class: 'dash-hero anim-in' },
       h('p', { class: 'kind' }, 'Course complete'),
       h('h1', {}, 'You reached B2!'),
-      h('p', {}, 'Every unit is complete. Keep your Italian sharp with daily reviews and free conversations.'),
+      h('p', { class: 'hero-sub' }, 'Every unit is complete. Keep your Italian sharp with bite-sized reviews and free conversations.'),
       h('div', { class: 'row' },
         h('a', { class: 'button primary', href: '#/talk' }, 'Talk with Giulia', icon('arrowRight')),
         due ? h('a', { class: 'button ghost-white', href: '#/review' }, `Review ${due} words`) : null));
@@ -162,7 +300,7 @@ function pathView() {
         h('span', { class: 'badge green' }, `${mastered} mastered`)),
       h('div', { class: 'stat-num' }, due ? `${due} due` : 'All caught up'),
       h('div', { class: 'row' },
-        h('a', { class: `button sm-btn ${due ? 'primary' : ''}`, href: '#/review' }, due ? 'Review now' : 'Practice ahead'),
+        h('a', { class: `button sm-btn ${due ? 'primary' : ''}`, href: '#/review' }, due ? 'Quick review' : 'Practice ahead'),
         h('a', { class: 'button quiet sm-btn', href: '#/words' }, `${state.cards.length} words`))),
     h('div', { class: 'stat-card' },
       h('div', { class: 'between' },
@@ -175,11 +313,15 @@ function pathView() {
     const units = unitsOf(level);
     const finished = passed(level);
     const doneCount = units.filter(complete).length;
+    const pct = finished ? 100 : Math.round((doneCount / units.length) * 100);
     return h('details', { class: 'level', open: next?.level === level },
       h('summary', {},
         h('span', { class: 'sign' }, name),
-        h('div', {}, h('strong', {}, about), h('div', { class: 'hint' }, finished ? 'Level passed' : `${doneCount} of ${units.length} units complete`)),
-        h('span', { class: `badge ${finished ? 'green' : ''}` }, finished ? '✓ Passed' : `${Math.round((doneCount / units.length) * 100)}%`)),
+        h('div', { class: 'level-head' },
+          h('strong', {}, about),
+          h('div', { class: 'hint' }, finished ? 'Level passed' : `${doneCount} of ${units.length} units complete`),
+          meter(finished ? units.length : doneCount, units.length)),
+        h('span', { class: `badge ${finished ? 'green' : ''}` }, finished ? '✓ Passed' : `${pct}%`)),
       h('ol', { class: 'line-map' },
         units.map((u) => h('li', {
           class: [complete(u) || finished ? 'done' : '', u === next ? 'now' : ''].join(' ').trim() || null,
@@ -189,7 +331,33 @@ function pathView() {
           h('span', {}, h('b', {}, `${name} skip test`), h('span', { class: 'hint' }, '20 questions · 80% to pass and unlock next level'))))));
   });
 
-  view.replaceChildren(hero, stats, ...levels);
+  const savedBackup = !recoveryDismissed && progressWeight(state) === 0 ? readLocalBackup() : null;
+  const recoveryBanner = savedBackup
+    ? h('section', { class: 'panel recovery-banner anim-in' },
+      h('div', { class: 'between' },
+        h('div', {},
+          h('span', { class: 'badge amber' }, icon('shield'), 'Browser backup available'),
+          h('h2', {}, 'Restore your saved progress?'),
+          h('p', { class: 'hint' },
+            `This browser has a safety backup from ${savedBackup.exported_at?.slice(0, 10) ?? 'earlier'} `
+            + `(${savedBackup.cards?.length ?? 0} words, ${savedBackup.progress?.length ?? 0} completed steps).`)),
+        h('div', { class: 'row' },
+          h('button', {
+            type: 'button', class: 'primary',
+            onclick: guard(async () => {
+              await api.restoreBackup(savedBackup, 'merge');
+              await refresh();
+              toast('Your progress has been restored!');
+              route();
+            }),
+          }, icon('upload'), 'Restore progress'),
+          h('button', {
+            type: 'button', class: 'quiet sm-btn',
+            onclick: () => { recoveryDismissed = true; route(); },
+          }, 'Dismiss'))))
+    : null;
+
+  view.replaceChildren(recoveryBanner, hero, stats, ...levels);
 }
 
 // --- Unit ---
@@ -207,120 +375,257 @@ function unitView(id, step = 'learn') {
   ({ learn: learnStep, words: wordsStep, drills: drillsStep, speak: speakStep, chat: chatStep })[step](body, unit);
 }
 
-function finished(body, unit, step, score) {
+function finished(body, unit, step, score, { title = null, nextAction = null, againAction = null } = {}) {
   const next = STEP_KEYS[STEP_KEYS.indexOf(step) + 1];
   const pct = Math.round(score * 100);
-  body.replaceChildren(h('section', { class: 'panel' },
-    h('span', { class: `badge ${score >= PASS ? 'green' : 'amber'}` }, score >= PASS ? 'Step complete' : 'Good practice'),
+  body.replaceChildren(h('section', { class: 'panel complete-card anim-in' },
+    h('span', { class: `badge ${score >= PASS ? 'green' : 'amber'}` }, title ?? (score >= PASS ? 'Step complete' : 'Good practice')),
     h('h2', {}, `${pct}% right on the first try`),
-    h('p', {}, score >= PASS ? 'Solid work. Ready for the next step.' : 'Another round will make these stick even better.'),
+    h('p', {}, score >= PASS ? 'Solid work — locked in. Ready for the next bite?' : 'Another quick pass will make these stick effortlessly.'),
     h('div', { class: 'row' },
-      next ? h('a', { class: 'button primary', href: `#/unit/${unit.id}/${next}` }, `Next: ${STEPS[next]}`, icon('arrowRight')) : null,
-      h('button', { type: 'button', onclick: () => route() }, 'Do it again'))));
-  body.querySelector('a, button').focus();
+      nextAction
+        ? h('button', { type: 'button', class: 'primary', onclick: nextAction.onclick }, nextAction.label, icon('arrowRight'))
+        : (next ? h('a', { class: 'button primary', href: `#/unit/${unit.id}/${next}` }, `Next: ${STEPS[next]}`, icon('arrowRight')) : null),
+      h('button', { type: 'button', onclick: againAction ?? (() => route()) }, againAction ? 'Practice again' : 'Do it again'))));
+  body.querySelector('a, button')?.focus();
 }
 
-const pairs = (items, { withSlow = false } = {}) => h('ul', { class: 'pairs' }, items.map((p) => h('li', {},
-  playButton(p.it),
-  withSlow ? playButton(p.it, { slow: true }) : null,
-  h('span', { lang: 'it' }, p.it),
-  h('span', { class: 'hint' }, p.en))));
+const pairs = (items, { withSlow = false, hideEnglish = false } = {}) => h('ul', { class: `pairs ${hideEnglish ? 'masked' : ''}` }, items.map((p) => {
+  const meaning = h('span', { class: 'hint en-cell' }, p.en);
+  return h('li', {},
+    playButton(p.it),
+    withSlow ? playButton(p.it, { slow: true }) : null,
+    h('span', { lang: 'it' }, p.it),
+    meaning);
+}));
+
+// --- Learn Step (Interactive grammar + self-test phrases + 2-question quick check) ---
 
 function learnStep(body, unit) {
-  body.append(
-    h('section', { class: 'panel prose' },
-      h('p', { class: 'kind' }, 'Grammar'),
-      h('h2', {}, unit.grammar.title),
-      grammarBlocks(unit.grammar.lines)),
-    h('section', { class: 'panel' },
-      h('p', { class: 'kind' }, 'Key phrases'),
-      h('h2', {}, 'Listen and repeat'),
-      pairs(unit.phrases, { withSlow: true })),
-    h('button', {
-      type: 'button', class: 'primary',
-      onclick: guard(async () => { await saveStep(unit.id, 'learn', 1); location.hash = `#/unit/${unit.id}/words`; }),
-    }, 'Next: Words', icon('arrowRight')));
-}
+  const { signal } = page;
+  let hideEnglish = false;
+  const phrasesWrap = h('div', {});
+  const toggleBtn = h('button', {
+    type: 'button',
+    class: 'quiet sm-btn',
+    onclick: () => {
+      hideEnglish = !hideEnglish;
+      toggleBtn.replaceChildren(icon('eye'), hideEnglish ? 'Show English' : 'Hide English');
+      drawPhrases();
+    },
+  }, icon('eye'), 'Hide English');
 
-function wordsStep(body, unit) {
-  const signal = page.signal;
-  const extra = state.cards.filter((c) => c.unit === unit.id && c.source === 'ai');
-  const words = [...unit.words, ...extra];
-  let mode = 'flashcards';
-  const stage = h('div', {});
+  const drawPhrases = () => {
+    phrasesWrap.replaceChildren(pairs(unit.phrases, { withSlow: true, hideEnglish }));
+  };
+  drawPhrases();
 
-  const startQuiz = guard(async (quick) => {
-    // Save unit words immediately so progress isn't lost if the user leaves mid-quiz.
-    api.addCards(unit.words, unit.id, 'course').then(() => refresh()).catch(() => {});
-    const pool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.words);
-    const picked = shuffle(words);
-    const questions = quick
-      ? [
-        ...picked.slice(0, 6).map((w) => choiceQuestion(w, pool)),
-        ...picked.slice(0, 4).map((w) => ({ type: 'write', ...w })),
-      ]
-      : [
-        ...picked.map((w) => choiceQuestion(w, pool)),
-        ...shuffle(picked).slice(0, 8).map((w) => ({ type: 'write', ...w })),
-      ];
-    const score = await runQuestions(body, questions, { signal });
-    await saveStep(unit.id, 'words', score);
-    if (!signal.aborted) finished(body, unit, 'words', score);
+  const startQuickCheck = guard(async () => {
+    const pool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.phrases);
+    const questions = [
+      { type: 'cloze', ...unit.drills[0] },
+      choiceQuestion(unit.phrases[0], pool),
+    ];
+    const score = await runQuestions(body, questions, {
+      signal,
+      grammar: unit.grammar,
+      title: 'Quick check · 2 prompts',
+      onExit: () => route(),
+    });
+    if (score === null || signal.aborted) return;
+    await saveStep(unit.id, 'learn', score);
+    if (!signal.aborted) {
+      finished(body, unit, 'learn', score, { title: 'Grammar check done' });
+    }
   });
 
-  const renderFlashcards = () => {
+  body.append(
+    h('section', { class: 'panel prose anim-in' },
+      h('div', { class: 'between' },
+        h('p', { class: 'kind' }, 'Grammar'),
+        h('span', { class: 'hint' }, 'Tap any Italian example to hear it')),
+      h('h2', {}, unit.grammar.title),
+      grammarBlocks(unit.grammar.lines, { playable: true })),
+    h('section', { class: 'panel anim-in' },
+      h('div', { class: 'between' },
+        h('div', {},
+          h('p', { class: 'kind' }, 'Key phrases'),
+          h('h2', {}, 'Listen and repeat')),
+        toggleBtn),
+      phrasesWrap),
+    h('section', { class: 'panel callout-card anim-in' },
+      h('div', { class: 'between' },
+        h('div', {},
+          h('p', { class: 'kind' }, 'Lock it in · ~30 sec'),
+          h('h3', {}, 'Quick 2-question check'),
+          h('p', { class: 'hint' }, 'Test the grammar rule right away before learning the vocabulary sets.')),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'primary', onclick: startQuickCheck }, 'Quick check', icon('arrowRight')),
+          h('button', {
+            type: 'button', class: 'quiet',
+            onclick: guard(async () => { await saveStep(unit.id, 'learn', 1); location.hash = `#/unit/${unit.id}/words`; }),
+          }, 'Skip to Words')))));
+}
+
+// --- Words Step (Chunked into 4-5 word sets: Introduce -> Active Recall) ---
+
+function wordsStep(body, unit) {
+  const { signal } = page;
+  const sets = wordSetsOf(unit);
+  const allWords = sets.flatMap((s) => s.words);
+  const levelPool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.words);
+  let tab = 'sets';
+  const stage = h('div', {});
+
+  const runSetQuiz = guard(async (setIdx) => {
+    const set = sets[setIdx];
+    // Add just this set's words to SRS immediately so progress sticks even if user leaves.
+    api.addCards(set.words, unit.id, set.core ? 'course' : 'ai').then(() => refresh()).catch(() => {});
+
+    const picked = shuffle(set.words);
+    // Scaffolded progression: Recognize (IT->EN & Listen) -> Recall (EN->IT choice) -> Type
+    const recognize = picked.map((w, i) => (i % 2 === 1 ? listenQuestion(w, levelPool) : choiceQuestion(w, levelPool)));
+    const recallChoice = shuffle(set.words).slice(0, Math.min(3, set.words.length)).map((w) => choiceItQuestion(w, levelPool));
+    const writeQs = shuffle(set.words).slice(0, Math.min(3, set.words.length)).map((w) => ({ type: 'write', ...w }));
+
+    // Interleave 1 review word from an earlier set in the same unit for spaced retrieval.
+    const earlier = sets.slice(0, setIdx).flatMap((s) => s.words);
+    const interleave = earlier.length ? [choiceItQuestion(shuffle(earlier)[0], levelPool)] : [];
+
+    const questions = [...recognize, ...recallChoice, ...interleave, ...writeQs];
+    const score = await runQuestions(stage, questions, {
+      signal,
+      title: `${set.title} · ${set.words.length} words`,
+      onExit: () => renderSets(),
+    });
+    if (score === null || signal.aborted) return;
+
+    await saveRound(unit.id, 'words', set.key, score);
+    const r = roundsOf(unit, 'words');
+    const coreSets = sets.filter((s) => s.core);
+    if (coreSets.every((s) => s.key in r)) {
+      const avg = coreSets.reduce((sum, s) => sum + (r[s.key] ?? 0), 0) / coreSets.length;
+      await saveStep(unit.id, 'words', avg);
+    }
+    if (signal.aborted) return;
+
+    const nextIdx = sets.findIndex((s, i) => i > setIdx && !(s.key in roundsOf(unit, 'words')));
+    const fallbackNext = sets.findIndex((s) => !(s.key in roundsOf(unit, 'words')));
+    const targetNext = nextIdx >= 0 ? nextIdx : fallbackNext;
+
+    finished(stage, unit, 'words', score, {
+      title: `${set.title} complete`,
+      nextAction: targetNext >= 0
+        ? { label: `Next: ${sets[targetNext].title} (${sets[targetNext].words.length} words · ~2 min)`, onclick: () => runSetIntro(targetNext) }
+        : null,
+      againAction: () => runSetIntro(setIdx),
+    });
+  });
+
+  const runSetIntro = (setIdx) => {
+    const set = sets[setIdx];
     let idx = 0;
     let flipped = false;
     const cardAbort = new AbortController();
     signal.addEventListener('abort', () => cardAbort.abort(), { once: true });
 
     const drawCard = () => {
-      const w = words[idx];
+      const w = set.words[idx];
       const card = h('div', {
-        class: `flashcard ${flipped ? 'flipped' : ''}`,
+        class: `flashcard anim-in ${flipped ? 'flipped' : ''}`,
         tabindex: 0,
         role: 'button',
-        'aria-label': flipped ? 'Show Italian front' : 'Reveal English meaning',
+        'aria-label': flipped ? 'Show Italian' : 'Reveal English',
         onclick: () => { flipped = !flipped; drawCard(); },
       },
-      h('span', { class: 'kind' }, flipped ? 'English' : `Italian · ${idx + 1} of ${words.length}`),
-      h('div', { class: 'flashcard-main', lang: flipped ? 'en' : 'it' }, flipped ? w.en : w.it),
-      flipped ? h('div', { class: 'flashcard-sub', lang: 'it' }, w.it) : h('span', { class: 'hint' }, 'Tap card or press Space to flip'));
+      h('span', { class: 'kind' }, `${set.title} · Word ${idx + 1} of ${set.words.length}`),
+      h('div', { class: 'flashcard-main', lang: 'it' }, w.it),
+      h('div', { class: 'flashcard-en' }, w.en),
+      h('span', { class: 'hint' }, flipped ? 'Say it out loud once, then continue' : 'Tap to hide/peek · Space or → for next'));
 
+      const isLast = idx === set.words.length - 1;
       const nav = h('div', { class: 'between' },
         h('button', {
           type: 'button', disabled: idx === 0,
-          onclick: () => { idx--; flipped = false; drawCard(); speak(words[idx].it).catch(() => {}); },
+          onclick: () => { idx--; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); },
         }, '← Previous'),
         h('div', { class: 'row' },
           playButton(w.it),
           playButton(w.it, { slow: true })),
-        idx < words.length - 1
+        isLast
           ? h('button', {
             type: 'button', class: 'primary',
-            onclick: () => { idx++; flipped = false; drawCard(); speak(words[idx].it).catch(() => {}); },
-          }, 'Next →')
-          : h('button', { type: 'button', class: 'primary', onclick: () => startQuiz(true) }, 'Start quick quiz', icon('arrowRight')));
+            onclick: () => { cardAbort.abort(); runSetQuiz(setIdx); },
+          }, `Practice these ${set.words.length} words`, icon('arrowRight'))
+          : h('button', {
+            type: 'button', class: 'primary',
+            onclick: () => { idx++; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); },
+          }, 'Next word →'));
 
       stage.replaceChildren(
-        h('div', { class: 'flashcard-stage' },
-          meter(idx + 1, words.length),
-          card,
-          nav,
+        h('div', { class: 'between q-meta' },
           h('div', { class: 'row' },
-            h('button', { type: 'button', class: 'primary', onclick: () => startQuiz(true) }, 'Quick quiz (10 questions)'),
-            h('button', { type: 'button', onclick: () => startQuiz(false) }, `Full mastery (${words.length + Math.min(8, words.length)} questions)`))));
+            h('span', { class: 'badge green' }, `Meet ${set.title}`),
+            h('span', { class: 'hint' }, `${set.words.length} words · ~2 min`)),
+          h('div', { class: 'row' },
+            h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { cardAbort.abort(); runSetQuiz(setIdx); } }, 'Skip to quiz'),
+            h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => { cardAbort.abort(); renderSets(); } }, icon('close'), 'All sets'))),
+        h('div', { class: 'flashcard-stage' },
+          meter(idx + 1, set.words.length),
+          card,
+          nav));
     };
 
     window.addEventListener('keydown', (e) => {
-      if (mode !== 'flashcards' || e.target.tagName === 'INPUT') return;
+      if (e.target.tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); flipped = !flipped; drawCard(); }
-      else if (e.key === 'ArrowRight' && idx < words.length - 1) { idx++; flipped = false; drawCard(); speak(words[idx].it).catch(() => {}); }
-      else if (e.key === 'ArrowLeft' && idx > 0) { idx--; flipped = false; drawCard(); speak(words[idx].it).catch(() => {}); }
-      else if (e.key.toLowerCase() === 'r') speak(words[idx].it).catch(() => {});
+      else if (e.key === 'ArrowRight') {
+        if (idx < set.words.length - 1) { idx++; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); }
+        else { cardAbort.abort(); runSetQuiz(setIdx); }
+      } else if (e.key === 'ArrowLeft' && idx > 0) { idx--; flipped = false; drawCard(); speak(set.words[idx].it).catch(() => {}); }
+      else if (e.key.toLowerCase() === 'r') speak(set.words[idx].it).catch(() => {});
     }, { signal: cardAbort.signal });
 
+    speak(set.words[0].it).catch(() => {});
     drawCard();
+  };
+
+  const renderSets = () => {
+    const r = roundsOf(unit, 'words');
+    const coreSets = sets.filter((s) => s.core);
+    const doneCore = coreSets.filter((s) => s.key in r).length;
+    const firstUndone = sets.findIndex((s) => !(s.key in r));
+
+    const cards = sets.map((s, i) => {
+      const score = r[s.key];
+      const isDone = score !== undefined;
+      const isNext = i === firstUndone || (firstUndone === -1 && i === 0);
+      return h('article', { class: `bite-card ${isDone ? 'done' : ''} ${isNext ? 'recommended' : ''}` },
+        h('div', { class: 'between' },
+          h('span', { class: `badge ${isDone ? 'green' : isNext ? 'accent' : ''}` },
+            isDone ? icon('check') : null,
+            isDone ? `${Math.round(score * 100)}%` : isNext ? 'Up next' : `${s.words.length} words`),
+          h('span', { class: 'hint bite-time' }, icon('clock'), `~${s.minutes} min`)),
+        h('h3', {}, `${s.title} · ${s.words.length} words`),
+        h('div', { class: 'word-chips' }, s.words.map((w) => h('span', { lang: 'it' }, w.it))),
+        h('div', { class: 'row bite-actions' },
+          h('button', {
+            type: 'button',
+            class: isNext && !isDone ? 'primary' : '',
+            onclick: () => runSetIntro(i),
+          }, isDone ? 'Practice again' : 'Learn set', icon('arrowRight')),
+          h('button', {
+            type: 'button', class: 'quiet sm-btn',
+            onclick: () => runSetQuiz(i),
+          }, 'Quiz only')));
+    });
+
+    stage.replaceChildren(
+      h('div', { class: 'between q-meta' },
+        h('p', { class: 'hint' }, `Learn 4–5 words at a time instead of all ${allWords.length} at once. Progress saves after every set.`),
+        h('span', { class: 'badge green' }, `${doneCore} / ${coreSets.length} sets done`)),
+      meter(doneCore, coreSets.length),
+      h('div', { class: 'bite-grid' }, cards));
   };
 
   const renderList = () => {
@@ -358,48 +663,129 @@ function wordsStep(body, unit) {
 
     stage.replaceChildren(
       h('section', { class: 'panel' },
-        pairs(words, { withSlow: true }),
-        h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'primary', onclick: () => startQuiz(true) }, 'Quick quiz (10)'),
-          h('button', { type: 'button', onclick: () => startQuiz(false) }, 'Full mastery'),
-          generate)),
+        pairs(allWords, { withSlow: true }),
+        h('div', { class: 'row' }, generate)),
       more);
   };
 
-  const tabFlash = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => setMode('flashcards') }, 'Study flashcards');
-  const tabList = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => setMode('list') }, `Word list (${words.length})`);
+  const tabSets = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => setTab('sets') }, icon('layers'), `Bite-sized sets (${sets.length})`);
+  const tabList = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => setTab('list') }, `All words (${allWords.length})`);
 
-  const setMode = (nextMode) => {
-    mode = nextMode;
-    tabFlash.setAttribute('aria-pressed', String(mode === 'flashcards'));
-    tabList.setAttribute('aria-pressed', String(mode === 'list'));
-    if (mode === 'flashcards') renderFlashcards();
+  const setTab = (nextTab) => {
+    tab = nextTab;
+    tabSets.setAttribute('aria-pressed', String(tab === 'sets'));
+    tabList.setAttribute('aria-pressed', String(tab === 'list'));
+    if (tab === 'sets') renderSets();
     else renderList();
   };
 
-  body.append(h('div', { class: 'pills' }, tabFlash, tabList), stage);
-  renderFlashcards();
+  body.append(h('div', { class: 'pills' }, tabSets, tabList), stage);
+  renderSets();
 }
+
+// --- Practise / Drills Step (4 focused ~1-2 min micro-rounds) ---
 
 function drillsStep(body, unit) {
-  const signal = page.signal;
-  const phrases = shuffle(unit.phrases);
-  const questions = [
-    ...shuffle(unit.drills).map((d) => ({ type: 'cloze', ...d })),
-    ...phrases.slice(0, 3).map((p) => ({ type: 'order', ...p })),
-    ...phrases.slice(3, 6).map((p) => ({ type: 'dictation', ...p })),
-  ];
-  guard(async () => {
-    const score = await runQuestions(body, questions, { signal, grammar: unit.grammar });
-    await saveStep(unit.id, 'drills', score);
-    if (!signal.aborted) finished(body, unit, 'drills', score);
-  })();
+  const { signal } = page;
+  const rounds = drillRoundsOf(unit);
+
+  const runDrillRound = guard(async (idx) => {
+    const item = rounds[idx];
+    const score = await runQuestions(body, shuffle(item.build()), {
+      signal,
+      grammar: unit.grammar,
+      title: item.title,
+      onExit: () => drawPicker(),
+    });
+    if (score === null || signal.aborted) return;
+
+    await saveRound(unit.id, 'drills', item.key, score);
+    const r = roundsOf(unit, 'drills');
+    if (rounds.every((x) => x.key in r)) {
+      const avg = rounds.reduce((sum, x) => sum + (r[x.key] ?? 0), 0) / rounds.length;
+      await saveStep(unit.id, 'drills', avg);
+    }
+    if (signal.aborted) return;
+
+    const nextIdx = rounds.findIndex((x, i) => i > idx && !(x.key in roundsOf(unit, 'drills')));
+    const fallbackIdx = rounds.findIndex((x) => !(x.key in roundsOf(unit, 'drills')));
+    const targetNext = nextIdx >= 0 ? nextIdx : fallbackIdx;
+
+    finished(body, unit, 'drills', score, {
+      title: `${item.title} complete`,
+      nextAction: targetNext >= 0
+        ? { label: `Next: ${rounds[targetNext].title} (~${rounds[targetNext].minutes} min)`, onclick: () => runDrillRound(targetNext) }
+        : null,
+      againAction: () => runDrillRound(idx),
+    });
+  });
+
+  const runQuickMix = guard(async () => {
+    const questions = shuffle([
+      ...shuffle(unit.drills).slice(0, 2).map((d) => ({ type: 'cloze', ...d })),
+      ...shuffle(unit.phrases).slice(0, 2).map((p) => ({ type: 'order', ...p })),
+      ...shuffle(unit.phrases).slice(2, 4).map((p) => ({ type: 'dictation', ...p })),
+    ]);
+    const score = await runQuestions(body, questions, {
+      signal,
+      grammar: unit.grammar,
+      title: 'Quick mixed round · 6 prompts',
+      onExit: () => drawPicker(),
+    });
+    if (score === null || signal.aborted) return;
+    finished(body, unit, 'drills', score, {
+      title: 'Mixed round complete',
+      nextAction: { label: 'Back to practice rounds', onclick: () => drawPicker() },
+      againAction: () => runQuickMix(),
+    });
+  });
+
+  const drawPicker = () => {
+    const r = roundsOf(unit, 'drills');
+    const doneCount = rounds.filter((x) => x.key in r).length;
+    const firstUndone = rounds.findIndex((x) => !(x.key in r));
+
+    const cards = rounds.map((item, i) => {
+      const score = r[item.key];
+      const isDone = score !== undefined;
+      const isNext = i === firstUndone || (firstUndone === -1 && i === 0);
+      return h('article', { class: `bite-card ${isDone ? 'done' : ''} ${isNext ? 'recommended' : ''}` },
+        h('div', { class: 'between' },
+          h('span', { class: `badge ${isDone ? 'green' : isNext ? 'accent' : ''}` },
+            isDone ? icon('check') : null,
+            isDone ? `${Math.round(score * 100)}%` : isNext ? 'Up next' : '3 prompts'),
+          h('span', { class: 'hint bite-time' }, icon('clock'), `~${item.minutes} min`)),
+        h('h3', {}, item.title),
+        h('p', { class: 'hint' }, item.desc),
+        h('div', { class: 'row bite-actions' },
+          h('button', {
+            type: 'button',
+            class: isNext && !isDone ? 'primary' : '',
+            onclick: () => runDrillRound(i),
+          }, isDone ? 'Practice again' : 'Start round', icon('arrowRight'))));
+    });
+
+    body.replaceChildren(
+      h('div', { class: 'between q-meta' },
+        h('p', { class: 'hint' }, 'Short, focused rounds so you can practice one skill at a time. Each round saves right away.'),
+        h('span', { class: 'badge green' }, `${doneCount} / ${rounds.length} rounds done`)),
+      meter(doneCount, rounds.length),
+      h('div', { class: 'bite-grid' }, cards),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'quiet', onclick: runQuickMix }, icon('sparkle'), 'Quick mixed refresher (6 prompts)')));
+  };
+
+  drawPicker();
 }
 
+// --- Speak Step (Saves progress after every single phrase!) ---
+
 function speakStep(body, unit) {
-  const best = unit.phrases.map(() => null);
+  const saved = roundsOf(unit, 'speak');
+  const best = unit.phrases.map((_, i) => (`p-${i}` in saved ? saved[`p-${i}`] : null));
   const outcomes = unit.phrases.map(() => null);
-  let active = 0;
+  const firstTodo = best.findIndex((b) => b === null);
+  let active = firstTodo >= 0 ? firstTodo : 0;
 
   const draw = () => {
     const phrase = unit.phrases[active];
@@ -419,14 +805,17 @@ function speakStep(body, unit) {
       const o = outcomes[active];
       const extra = o.extra.length ? ` Extra words: ${o.extra.join(' ')}.` : '';
       resultBox.append(speechResult(o), h('p', { class: 'hint' }, `${Math.round(o.score * 100)}% understood.${extra}`));
+    } else if (best[active] !== null) {
+      resultBox.append(h('p', { class: 'hint' }, `Saved best score: ${Math.round(best[active] * 100)}%. Speak again anytime to beat it.`));
     }
 
     const mic = micButton({
-      label: outcomes[active] ? 'Try again' : 'Speak',
+      label: best[active] !== null ? 'Try again' : 'Speak',
       onresult: guard(async (heard) => {
         const outcome = compareSpeech(phrase.it, heard.text, heard.words);
         outcomes[active] = outcome;
         best[active] = Math.max(best[active] ?? 0, outcome.score);
+        await saveRound(unit.id, 'speak', `p-${active}`, best[active]);
         if (best.every((b) => b !== null)) {
           const score = best.reduce((a, b) => a + b, 0) / best.length;
           await saveStep(unit.id, 'speak', score);
@@ -435,7 +824,7 @@ function speakStep(body, unit) {
       }),
     });
 
-    const card = h('section', { class: 'q-card' },
+    const card = h('section', { class: 'q-card anim-in' },
       h('p', { class: 'kind' }, `Phrase ${active + 1} of ${unit.phrases.length}`),
       h('p', { class: 'phrase', lang: 'it' }, phrase.it),
       h('p', { class: 'lead' }, phrase.en),
@@ -454,7 +843,9 @@ function speakStep(body, unit) {
         }, 'Next phrase →'));
 
     body.replaceChildren(
-      h('p', { class: 'hint' }, 'Listen to the phrase, then say it out loud. Green words matched; red words were heard differently.'),
+      h('div', { class: 'between q-meta' },
+        h('p', { class: 'hint' }, 'Listen, then say it out loud. Each phrase saves automatically — do as many as you want right now.'),
+        h('span', { class: 'badge green' }, `${doneCount} / ${unit.phrases.length} saved`)),
       meter(doneCount, unit.phrases.length),
       dots,
       card,
@@ -467,7 +858,7 @@ function chatStep(body, unit) {
   const { signal } = page;
   const idx = course.units.findIndex((u) => u.id === unit.id);
   const next = course.units[idx + 1];
-  body.append(h('section', { class: 'panel' },
+  body.append(h('section', { class: 'panel anim-in' },
     h('span', { class: 'badge green' }, `${LEVELS[unit.level][0]} Role-play`),
     h('h2', { lang: 'it' }, unit.chat.name),
     h('p', {}, unit.chat.goal),
@@ -507,7 +898,7 @@ function talkView() {
   }, idea)));
 
   view.replaceChildren(h('h1', {}, 'Free Talk'), h('form', {
-    class: 'panel fields',
+    class: 'panel fields anim-in',
     onsubmit: guard(async (event) => {
       event.preventDefault();
       const setup = {
@@ -530,17 +921,20 @@ function talkView() {
   h('button', { type: 'submit', class: 'primary' }, 'Start talking', icon('arrowRight'))));
 }
 
-// --- Review (Spaced Repetition) ---
+// --- Review (Spaced Repetition with bite-sized session lengths) ---
 
 function reviewView() {
   const { signal } = page;
   const due = dueCards();
   let mode = localStorage.getItem('binario-review-mode') || 'flip-it';
+  let batchSize = Number(localStorage.getItem('binario-review-size') || '10');
 
-  const startSession = (cards) => {
-    const queue = shuffle(cards).slice(0, 30);
+  const startSession = (cards, limit) => {
+    const queue = shuffle(cards).slice(0, limit);
     const total = queue.length;
     let seen = 0;
+    let remembered = 0;
+    const attempted = new Set();
     let cardAbort = new AbortController();
     signal.addEventListener('abort', () => cardAbort.abort(), { once: true });
 
@@ -551,13 +945,14 @@ function reviewView() {
       const card = queue.shift();
       if (!card) {
         const left = dueCards().length;
-        view.replaceChildren(h('section', { class: 'panel' },
-          h('span', { class: 'badge green' }, 'Session complete'),
+        const pct = total ? Math.round((remembered / total) * 100) : 100;
+        view.replaceChildren(h('section', { class: 'panel complete-card anim-in' },
+          h('span', { class: 'badge green' }, `Session complete · ${pct}% recalled`),
           h('h1', {}, 'Review done!'),
-          h('p', {}, left ? `${left} more ${left === 1 ? 'word is' : 'words are'} still due today.`
-            : 'Great job! Your words will come back right before you forget them.'),
+          h('p', {}, left ? `${left} more ${left === 1 ? 'word is' : 'words are'} still due today whenever you're ready for another quick round.`
+            : 'All caught up! Your words will come back right before you forget them.'),
           h('div', { class: 'row' },
-            left ? h('button', { type: 'button', class: 'primary', onclick: () => route() }, 'Review more') : null,
+            left ? h('button', { type: 'button', class: 'primary', onclick: () => route() }, 'Do another quick round') : null,
             h('a', { class: left ? 'button' : 'button primary', href: '#/' }, 'Back to the path'))));
         return;
       }
@@ -568,6 +963,10 @@ function reviewView() {
         buttons.forEach((b) => { b.disabled = true; });
         await api.review(card.id, grade);
         await refresh();
+        if (!attempted.has(card.id)) {
+          attempted.add(card.id);
+          if (grade > 0) remembered++;
+        }
         if (grade === 0) queue.push(card); else seen++;
         show();
       });
@@ -646,11 +1045,11 @@ function reviewView() {
       const frontKind = mode === 'flip-it' ? 'What does this mean?' : 'Say or recall in Italian';
 
       view.replaceChildren(
-        h('div', { class: 'between' },
+        h('div', { class: 'between q-meta' },
           h('span', { class: 'hint' }, `Reviewed ${seen} of ${total}`),
-          h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => route() }, 'Change mode')),
+          h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => route() }, icon('close'), 'Exit')),
         meter(seen, total),
-        h('section', { class: 'q-card' },
+        h('section', { class: 'q-card anim-in' },
           h('p', { class: 'kind' }, frontKind),
           h('h1', { class: 'prompt', lang: frontLang }, frontPrompt),
           ask,
@@ -660,39 +1059,63 @@ function reviewView() {
   };
 
   if (!state.cards.length) {
-    view.replaceChildren(h('section', { class: 'panel' },
+    view.replaceChildren(h('section', { class: 'panel anim-in' },
       h('h1', {}, 'No words to review yet'),
-      h('p', {}, 'Start a unit and study its words — they will automatically appear here right before you forget them.'),
+      h('p', {}, 'Start a unit and complete your first 5-word set — those words will automatically appear here right before you forget them.'),
       h('a', { class: 'button primary', href: '#/' }, 'Go to your path', icon('arrowRight'))));
     return;
   }
 
   const modes = [
-    ['flip-it', 'Flashcards (IT → EN)', 'Hear and read Italian, recall English'],
-    ['flip-en', 'Flashcards (EN → IT)', 'See English, recall Italian out loud'],
-    ['type', 'Type & Speak (EN → IT)', 'Active typing or voice recognition'],
+    ['flip-it', 'Flashcards (IT → EN)'],
+    ['flip-en', 'Flashcards (EN → IT)'],
+    ['type', 'Type & Speak (EN → IT)'],
   ];
-  const picker = h('div', { class: 'pills' });
-  const drawPicker = () => {
-    picker.replaceChildren(...modes.map(([id, label]) => h('button', {
+  const sizes = [
+    [5, 'Quick (5)'],
+    [10, 'Standard (10)'],
+    [20, 'Deep (20)'],
+  ];
+  const modePicker = h('div', { class: 'pills' });
+  const sizePicker = h('div', { class: 'pills' });
+  const startBtn = h('button', { type: 'button', class: 'primary' });
+
+  const pool = due.length ? due : state.cards;
+  const syncButton = () => {
+    const count = Math.min(pool.length, batchSize);
+    startBtn.replaceChildren(
+      due.length ? `Start review (${count} ${count === 1 ? 'card' : 'cards'})` : `Practice ahead (${count} cards)`,
+      icon('arrowRight'),
+    );
+    startBtn.onclick = () => startSession(pool, count);
+  };
+
+  const drawPickers = () => {
+    modePicker.replaceChildren(...modes.map(([id, label]) => h('button', {
       type: 'button',
       'aria-pressed': String(mode === id),
-      onclick: () => { mode = id; localStorage.setItem('binario-review-mode', id); drawPicker(); },
+      onclick: () => { mode = id; localStorage.setItem('binario-review-mode', id); drawPickers(); },
+    }, label)));
+    sizePicker.replaceChildren(...sizes.map(([n, label]) => h('button', {
+      type: 'button',
+      'aria-pressed': String(batchSize === n),
+      onclick: () => { batchSize = n; localStorage.setItem('binario-review-size', String(n)); drawPickers(); syncButton(); },
     }, label)));
   };
-  drawPicker();
+  drawPickers();
+  syncButton();
 
   view.replaceChildren(
     h('h1', {}, 'Review'),
-    h('section', { class: 'panel' },
+    h('section', { class: 'panel anim-in' },
       h('span', { class: `badge ${due.length ? 'accent' : 'green'}` }, due.length ? `${due.length} due today` : 'All caught up'),
-      h('h2', {}, due.length ? 'Ready for your daily review' : 'Nothing due right now'),
-      h('p', { class: 'hint' }, 'Choose how you want to practice:'),
-      picker,
+      h('h2', {}, due.length ? 'Ready for a quick review?' : 'Nothing due right now'),
+      h('p', { class: 'kind' }, 'Practice style'),
+      modePicker,
+      h('p', { class: 'kind' }, 'Session length'),
+      sizePicker,
       h('div', { class: 'row' },
-        due.length
-          ? h('button', { type: 'button', class: 'primary', onclick: () => startSession(due) }, `Start review (${Math.min(due.length, 30)} cards)`, icon('arrowRight'))
-          : h('button', { type: 'button', class: 'primary', onclick: () => startSession(state.cards.slice(0, 15)) }, 'Practice ahead (15 cards)', icon('arrowRight')),
+        startBtn,
         h('a', { class: 'button', href: '#/words' }, 'Browse all words'))));
 }
 
@@ -815,7 +1238,7 @@ function examView(level) {
   const [name] = LEVELS[level];
   const body = h('div', { class: 'step' });
   view.replaceChildren(h('p', { class: 'kind' }, h('a', { href: '#/' }, 'Path'), ` / ${name}`), h('h1', {}, `${name} Skip Test`), body);
-  body.append(h('section', { class: 'panel' },
+  body.append(h('section', { class: 'panel anim-in' },
     h('p', {}, `20 questions drawn from all ten ${name} units: grammar, vocabulary, listening, and speaking. Score 80% or higher to skip ahead to the next level.`),
     h('p', { class: 'hint' }, 'Checks the material in Binario — not an official CEFR exam.'),
     h('button', {
@@ -832,11 +1255,12 @@ function examView(level) {
           ...phrases.slice(0, 3).map((p) => ({ type: 'dictation', ...p })),
           ...phrases.slice(3, 7).map((p) => ({ type: 'speak', ...p })),
         ]);
-        const score = await runQuestions(body, questions, { retry: false, signal });
+        const score = await runQuestions(body, questions, { retry: false, signal, title: `${name} Skip Test`, onExit: () => route() });
+        if (score === null || signal.aborted) return;
         await saveStep(`exam-${level}`, 'exam', score);
         if (signal.aborted) return;
         const ok = score >= PASS;
-        body.replaceChildren(h('section', { class: 'panel' },
+        body.replaceChildren(h('section', { class: 'panel complete-card anim-in' },
           h('span', { class: `badge ${ok ? 'green' : 'amber'}` }, ok ? 'Passed' : 'Not yet'),
           h('h2', {}, `${Math.round(score * 100)}%: ${ok ? `${name} passed!` : 'keep practicing'}`),
           h('p', {}, ok ? 'Your path now continues at the next level.' : 'Work through a few more units and try again. Questions change every time.'),
@@ -873,8 +1297,103 @@ function settingsView() {
   };
   drawThemePills(currentTheme);
 
+  let restoreMode = 'merge';
+  const modePills = h('div', { class: 'pills' });
+  const drawRestorePills = () => {
+    modePills.replaceChildren(...[
+      ['merge', 'Merge (keep best)'],
+      ['replace', 'Replace everything'],
+    ].map(([id, label]) => h('button', {
+      type: 'button',
+      'aria-pressed': String(restoreMode === id),
+      onclick: () => { restoreMode = id; drawRestorePills(); },
+    }, label)));
+  };
+  drawRestorePills();
+
+  const applyRestore = guard(async (rawText) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      toast('That is not valid JSON. Pick a Binario .json backup file.');
+      return;
+    }
+    const { restored } = await api.restoreBackup(parsed, restoreMode);
+    await refresh();
+    toast(`Restored ${restored.cards} words and ${restored.progress} completed steps!`);
+    route();
+  });
+
+  const fileInput = h('input', {
+    type: 'file',
+    accept: 'application/json,.json',
+    hidden: true,
+    onchange: async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      await applyRestore(await file.text());
+    },
+  });
+
+  const pasteArea = h('textarea', {
+    rows: 4,
+    placeholder: 'Paste a Binario backup JSON here…',
+    'aria-label': 'Backup JSON',
+  });
+
+  const localBackup = readLocalBackup();
+  const lastExport = localStorage.getItem('binario-last-export');
+  const totalSteps = Object.values(state.progress).reduce((n, u) => n + Object.keys(u).length, 0);
+
+  const isPg = state.storage === 'postgres';
+  const backupPanel = h('section', { class: 'panel fields' },
+    h('div', { class: 'between', style: 'width:100%' },
+      h('h2', {}, 'Progress & Backups'),
+      h('span', { class: 'badge green' }, icon('shield'), isPg ? 'PostgreSQL' : 'Local SQLite')),
+    h('p', { class: 'hint' },
+      `Currently saved: ${totalSteps} completed steps · ${state.cards.length} words. `
+      + (isPg
+        ? 'Your progress is stored durably in PostgreSQL, with a safety copy mirrored in this browser.'
+        : 'Daily snapshots are automatically saved in data/backups/, and a safety copy is mirrored in this browser.')),
+    lastExport ? h('p', { class: 'hint' }, `Last downloaded backup: ${lastExport}`) : null,
+    h('div', { class: 'row' },
+      h('a', {
+        class: 'button primary',
+        href: '/api/backup?download=1',
+        download: '',
+        onclick: () => { localStorage.setItem('binario-last-export', today()); },
+      }, icon('download'), 'Download backup (.json)'),
+      h('button', {
+        type: 'button',
+        onclick: guard(async () => {
+          const data = await api.backup();
+          await navigator.clipboard.writeText(JSON.stringify(data));
+          toast('Backup copied to clipboard!');
+        }),
+      }, 'Copy backup'),
+      h('button', {
+        type: 'button',
+        onclick: () => fileInput.click(),
+      }, icon('upload'), 'Restore from file'),
+      fileInput),
+    h('label', {}, 'When restoring'),
+    modePills,
+    localBackup ? h('p', { class: 'hint' }, `Browser safety mirror: ${localBackup.exported_at?.slice(0, 10) ?? 'saved'} (${localBackup.cards?.length ?? 0} words)`) : null,
+    h('details', { class: 'backup-details' },
+      h('summary', {}, 'Or paste a copied backup'),
+      h('div', {},
+        pasteArea,
+        h('div', { class: 'row' },
+          h('button', {
+            type: 'button', class: 'primary sm-btn',
+            onclick: () => { if (pasteArea.value.trim()) applyRestore(pasteArea.value.trim()); },
+          }, 'Restore pasted backup')))));
+
   view.replaceChildren(
     h('h1', {}, 'Settings'),
+    backupPanel,
     h('section', { class: 'panel fields' },
       h('h2', {}, 'Voice & AI'),
       h('label', { for: 'voice' }, 'Italian voice'),

@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { record, speak } from './audio.js';
+import { diffTyped } from './text.js';
 
 // h('button', { class: 'x', onclick: fn }, 'text', node). Text is always inserted as text, never as HTML.
 export function h(tag, props = {}, ...children) {
@@ -26,6 +27,14 @@ const ICONS = {
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   sparkle: 'M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z',
+  clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 3.2 1.9-.8 1.3L11 13V7h2v5.4z',
+  flame: 'M13.5 2.2c.2 2.4-.9 4.3-2.4 5.7C9.6 9.3 8.5 10.7 8.5 13c0 1.9 1.4 3.5 3.4 3.5 2.1 0 3.6-1.6 3.6-3.9 0-1.2-.4-2.3-1-3.3 2.5 1.3 4 3.6 4 6.4 0 3.7-2.9 6.3-6.5 6.3S5.5 19.3 5.5 15.6c0-4.4 3.4-7.2 5.4-9.5 1.1-1.3 2-2.6 2.6-3.9z',
+  layers: 'M12 2 2 7l10 5 10-5-10-5zm0 12.6L4.2 10.7 2 11.8l10 5 10-5-2.2-1.1L12 14.6zm0 4.2-7.8-3.9L2 16l10 5 10-5-2.2-1.1L12 18.8z',
+  close: 'M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7 4.3 4.3l6.3 6.3 6.3-6.3z',
+  eye: 'M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-6.5A2.5 2.5 0 1 0 14.5 12 2.5 2.5 0 0 0 12 9.5z',
+  download: 'M5 20h14v-2H5v2zm7-18v11.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L11 13.17V2h1z',
+  upload: 'M5 20h14v-2H5v2zm0-10h4v6h6v-6h4l-7-7-7 7z',
+  shield: 'M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14-3.5-3.5 1.41-1.41L11 13.17l4.59-4.58L17 10l-6 6z',
 };
 
 export function icon(name) {
@@ -53,25 +62,57 @@ export function meter(value, max) {
 }
 
 // **bold** and *italic* only, for the grammar notes.
-export function rich(text) {
+// When `playable` is true, italicized Italian examples become clickable audio chips.
+export function rich(text, { playable = false } = {}) {
   return text.split(/(\*\*[^*]+\*\*|\*(?:[^*]|\*\*[^*]+\*\*)+\*)/).filter(Boolean).map((part) => {
     if (part.startsWith('**')) return h('strong', {}, part.slice(2, -2));
-    if (part.startsWith('*')) return h('em', { lang: 'it' }, rich(part.slice(1, -1)));
+    if (part.startsWith('*')) {
+      const inner = part.slice(1, -1);
+      const plain = inner.replace(/\*\*/g, '');
+      if (playable) {
+        return h('button', {
+          type: 'button',
+          class: 'inline-play',
+          lang: 'it',
+          title: `Listen: ${plain}`,
+          onclick: guard(() => speak(plain)),
+        }, icon('play'), h('em', {}, rich(inner)));
+      }
+      return h('em', { lang: 'it' }, rich(inner));
+    }
     return part;
   });
 }
 
-export function grammarBlocks(lines) {
+export function grammarBlocks(lines, { playable = true } = {}) {
   const blocks = [];
   for (const line of lines) {
     if (line.startsWith('- ')) {
       if (blocks.at(-1)?.tagName !== 'UL') blocks.push(h('ul', {}));
-      blocks.at(-1).append(h('li', {}, rich(line.slice(2))));
+      blocks.at(-1).append(h('li', {}, rich(line.slice(2), { playable })));
     } else {
-      blocks.push(h('p', {}, rich(line)));
+      blocks.push(h('p', {}, rich(line, { playable })));
     }
   }
   return blocks;
+}
+
+export function typedDiffNode(expected, given) {
+  if (!given || !given.trim()) return null;
+  const parts = diffTyped(expected, given);
+  if (!parts.some((p) => p.status !== 'ok')) return null;
+  return h('div', { class: 'typed-diff', 'aria-label': `You wrote ${given}` },
+    h('span', { class: 'diff-label' }, 'Comparison: '),
+    ...parts.map((p) => {
+      if (p.status === 'ok') return h('span', { class: 'diff-ok', lang: 'it' }, p.text);
+      if (p.status === 'wrong') {
+        return h('span', { class: 'diff-pair', lang: 'it' },
+          h('s', { class: 'diff-wrong' }, p.got),
+          h('b', { class: 'diff-fix' }, p.text));
+      }
+      if (p.status === 'missing') return h('b', { class: 'diff-missing', lang: 'it' }, p.text);
+      return h('s', { class: 'diff-extra', lang: 'it' }, p.text);
+    }));
 }
 
 let toastTimer;
