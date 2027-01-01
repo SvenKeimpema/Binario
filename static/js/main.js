@@ -6,11 +6,17 @@ import { checkTyped, chunkItems, compareSpeech, shuffle } from './text.js';
 import { grammarBlocks, guard, h, icon, meter, micButton, playButton, speechResult, toast } from './ui.js';
 
 const LEVELS = {
-  a1: ['A1', 'First words: introduce yourself, order, ask the way'],
-  a2: ['A2', 'Everyday life: past, future and simple plans'],
-  b1: ['B1', 'Independent: stories, opinions, work'],
-  b2: ['B2', 'Fluent: argue, speculate and handle nuance'],
+  a1: ['Beginner A1', 'First words: introduce yourself, order, ask the way'],
+  a2: ['Elementary A2', 'Everyday life: past, future and simple plans'],
+  b1: ['Intermediate B1', 'Independent: stories, opinions, work'],
+  b2: ['Upper Intermediate B2', 'Fluent: argue, speculate and handle nuance'],
 };
+const UNIT_EMBLEMS = [
+  '👋', '☕', '🎂', '🏡', '⏰', '🍝', '🛋️', '🗺️', '🎸', '🛒',
+  '🚆', '☀️', '🎬', '🧳', '🩺', '🎉', '📱', '🥗', '🏖️', '💼',
+  '📰', '🎭', '🌿', '✈️', '🏛️', '💡', '🤝', '📖', '🍷', '🎶',
+  '⚖️', '🧠', '🌍', '🎨', '🏛️', '📣', '🔬', '🧭', '✨', '🎓',
+];
 const STEPS = { learn: 'Learn', words: 'Words', drills: 'Practise', speak: 'Speak', chat: 'Talk' };
 const STEP_KEYS = Object.keys(STEPS);
 const PASS = 0.8;
@@ -133,28 +139,32 @@ function previewInterval(card, grade) {
   return days === 1 ? '1d' : `${days}d`;
 }
 
-// --- Theme ---
+// --- Theme & Shell Chrome ---
 
 function applyTheme(mode) {
   const root = document.documentElement;
-  if (mode === 'light' || mode === 'dark') root.setAttribute('data-theme', mode);
-  else root.removeAttribute('data-theme');
+  const resolved = mode === 'dark' ? 'dark' : mode === 'light' ? 'light' : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  root.setAttribute('data-theme', resolved);
   localStorage.setItem('binario-theme', mode);
   const btn = document.getElementById('theme-toggle');
   if (btn) {
-    const isDark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-    btn.replaceChildren(icon(isDark ? 'sun' : 'moon'));
+    btn.replaceChildren(icon(resolved === 'dark' ? 'sun' : 'moon'));
     btn.title = `Theme: ${mode} (click to switch)`;
   }
 }
 
-function initTheme() {
-  const saved = localStorage.getItem('binario-theme') || 'system';
+function initShell() {
+  const saved = localStorage.getItem('binario-theme') || 'light';
   applyTheme(saved);
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
-    const current = localStorage.getItem('binario-theme') || 'system';
-    const isDark = current === 'dark' || (current === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-    applyTheme(isDark ? 'light' : 'dark');
+    const current = document.documentElement.getAttribute('data-theme') || 'light';
+    applyTheme(current === 'dark' ? 'light' : 'dark');
+  });
+  document.querySelector('#streak-pill .stat-icon')?.replaceChildren(icon('flame'));
+  document.getElementById('top-review-ic')?.replaceChildren(icon('review'));
+  document.getElementById('top-talk-ic')?.replaceChildren(icon('talk'));
+  document.querySelectorAll('.tabbar .tab-ic').forEach((el) => {
+    el.replaceChildren(icon(el.dataset.icon));
   });
 }
 
@@ -196,9 +206,18 @@ function mirrorToBrowser() {
 async function refresh() {
   state = await api.state();
   const due = dueCards().length;
-  const badge = document.getElementById('due');
-  badge.textContent = due;
-  badge.hidden = !due;
+  for (const id of ['due', 'top-due']) {
+    const badge = document.getElementById(id);
+    if (badge) {
+      badge.textContent = due;
+      badge.hidden = !due;
+    }
+  }
+  const streak = computeStreak();
+  const streakNum = document.getElementById('streak-count');
+  if (streakNum) streakNum.textContent = String(streak);
+  const flameIcon = document.querySelector('#streak-pill .stat-icon');
+  if (flameIcon) flameIcon.classList.toggle('active', streak > 0);
   mirrorToBrowser();
 }
 
@@ -240,96 +259,175 @@ function buildHeatmap() {
   return h('div', { class: 'heatmap', 'aria-label': 'Last 28 days of activity' }, cells);
 }
 
-// --- Path / Dashboard ---
+// --- Path / Learning Track ---
 
-function ticks(unit) {
-  const steps = done(unit);
-  const count = STEP_KEYS.filter((s) => s in steps).length;
-  return h('span', { class: 'ticks', title: `${count} of 5 steps done` },
-    STEP_KEYS.map((s) => h('i', { class: s in steps ? 'on' : null })),
-    h('span', { class: 'sr' }, `${count} of 5 steps done`));
+let selectedLevel = null;
+
+function levelPercent(level) {
+  if (passed(level)) return 100;
+  const units = unitsOf(level);
+  const totalSteps = units.length * STEP_KEYS.length;
+  if (!totalSteps) return 0;
+  const completedSteps = units.reduce((sum, u) => sum + STEP_KEYS.filter((s) => s in done(u)).length, 0);
+  return Math.round((completedSteps / totalSteps) * 100);
+}
+
+function medallionNode({ href, emblem, tone, pct, isDone, isActive, isFeatured, pill, pillTone, title, subtitle, actionIcon = 'playCircle' }) {
+  const ring = h('div', { class: 'medallion' },
+    h('div', { class: 'medallion-inner' },
+      h('div', { class: `medallion-core tone-${tone % 6}` }, emblem)),
+    isDone
+      ? h('span', { class: 'medallion-badge', 'aria-label': 'Completed' }, icon('check'))
+      : isActive
+        ? h('span', { class: 'medallion-badge active', 'aria-label': 'Up next' }, icon('playTriangle'))
+        : isFeatured
+          ? h('span', { class: 'medallion-badge purple', 'aria-label': 'Featured' }, icon('sparkle'))
+          : null);
+  ring.style.setProperty('--pct', String(pct));
+
+  const cls = ['lesson-node', isDone ? 'done' : '', isActive ? 'active' : '', isFeatured ? 'featured' : ''].filter(Boolean).join(' ');
+  return h('li', { class: cls },
+    h('a', { class: 'lesson-row', href },
+      h('div', { class: 'node-medallion-col' }, ring),
+      h('div', { class: 'node-info' },
+        pill ? h('span', { class: `node-pill ${pillTone ?? ''}`.trim() }, icon('sparkle'), pill) : null,
+        h('span', { class: 'node-title', lang: 'it' }, title),
+        subtitle ? h('span', { class: 'node-sub' }, subtitle) : null),
+      h('span', { class: 'node-action', 'aria-hidden': 'true' }, icon(actionIcon))),
+    h('div', { class: 'node-stem', 'aria-hidden': 'true' }));
 }
 
 function pathView() {
+  const { signal } = page;
   const next = nextUnit();
-  const due = dueCards().length;
-  const started = Object.keys(state.progress).length > 0 || Object.keys(state.rounds ?? {}).length > 0;
-  const streak = computeStreak();
-  const spoken = state.activity.filter((a) => a.kind === 'spoken').reduce((n, a) => n + a.n, 0);
-  const mastered = state.cards.filter((c) => c.interval >= 14).length;
-
-  let hero;
-  if (next) {
-    const completed = done(next);
-    const bite = nextBiteOf(next);
-    const stepPills = h('div', { class: 'hero-steps' }, STEP_KEYS.map((k) => h('a', {
-      href: `#/unit/${next.id}/${k}`,
-      class: ['hero-step', k in completed ? 'done' : '', k === bite.step ? 'now' : ''].join(' ').trim(),
-    }, k in completed ? icon('check') : null, STEPS[k])));
-
-    hero = h('section', { class: 'dash-hero anim-in' },
-      h('div', { class: 'between' },
-        h('p', { class: 'kind' }, `${LEVELS[next.level][0]} · Unit ${next.id.slice(-2)} · ${started ? 'Up next' : 'Start here'}`),
-        h('span', { class: 'hero-pill' }, icon('clock'), bite.meta)),
-      h('h1', { lang: 'it' }, next.title),
-      h('p', { class: 'hero-sub' }, `${next.subtitle} — next bite: ${bite.label}.`),
-      stepPills,
-      h('div', { class: 'row' },
-        h('a', { class: 'button primary', href: bite.href }, `Continue: ${bite.label}`, icon('arrowRight')),
-        due ? h('a', { class: 'button ghost-white', href: '#/review' }, `Quick review (${Math.min(due, 10)} of ${due} due)`) : null));
-  } else {
-    hero = h('section', { class: 'dash-hero anim-in' },
-      h('p', { class: 'kind' }, 'Course complete'),
-      h('h1', {}, 'You reached B2!'),
-      h('p', { class: 'hero-sub' }, 'Every unit is complete. Keep your Italian sharp with bite-sized reviews and free conversations.'),
-      h('div', { class: 'row' },
-        h('a', { class: 'button primary', href: '#/talk' }, 'Talk with Giulia', icon('arrowRight')),
-        due ? h('a', { class: 'button ghost-white', href: '#/review' }, `Review ${due} words`) : null));
+  if (!selectedLevel || !(selectedLevel in LEVELS)) {
+    selectedLevel = next?.level ?? 'a1';
   }
+  const units = unitsOf(selectedLevel);
+  const [levelTitle] = LEVELS[selectedLevel];
+  const finished = passed(selectedLevel);
+  const doneCount = finished ? units.length : units.filter(complete).length;
+  const pct = levelPercent(selectedLevel);
+  const activeUnit = next && next.level === selectedLevel ? next : units.find((u) => !complete(u)) ?? units[0];
+  const activeBite = activeUnit ? nextBiteOf(activeUnit) : null;
 
-  const stats = h('section', { class: 'dash-grid' },
-    h('div', { class: 'stat-card' },
-      h('div', { class: 'between' },
-        h('span', { class: 'kind' }, 'Practice streak'),
-        h('span', { class: 'badge accent' }, `${spoken} spoken`)),
-      h('div', { class: 'stat-num' }, `${streak} ${streak === 1 ? 'day' : 'days'}`),
-      buildHeatmap()),
-    h('div', { class: 'stat-card' },
-      h('div', { class: 'between' },
-        h('span', { class: 'kind' }, 'Spaced repetition'),
-        h('span', { class: 'badge green' }, `${mastered} mastered`)),
-      h('div', { class: 'stat-num' }, due ? `${due} due` : 'All caught up'),
-      h('div', { class: 'row' },
-        h('a', { class: `button sm-btn ${due ? 'primary' : ''}`, href: '#/review' }, due ? 'Quick review' : 'Practice ahead'),
-        h('a', { class: 'button quiet sm-btn', href: '#/words' }, `${state.cards.length} words`))),
-    h('div', { class: 'stat-card' },
-      h('div', { class: 'between' },
-        h('span', { class: 'kind' }, 'Free conversation'),
-        h('span', { class: 'badge green' }, state.settings.level.toUpperCase())),
-      h('p', { class: 'hint' }, 'Chat with Giulia about anything with live grammar feedback and reply hints.'),
-      h('a', { class: 'button sm-btn', href: '#/talk' }, 'Start talking', icon('arrowRight'))));
+  // Level dropdown switcher
+  const menu = h('div', { class: 'level-menu', role: 'listbox', hidden: true });
+  const pickerBtn = h('button', {
+    type: 'button',
+    class: 'level-picker-btn',
+    'aria-haspopup': 'listbox',
+    'aria-expanded': 'false',
+    onclick: (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      pickerBtn.setAttribute('aria-expanded', String(willOpen));
+    },
+  }, levelTitle, icon('chevronDown'));
 
-  const levels = Object.entries(LEVELS).map(([level, [name, about]]) => {
-    const units = unitsOf(level);
-    const finished = passed(level);
-    const doneCount = units.filter(complete).length;
-    const pct = finished ? 100 : Math.round((doneCount / units.length) * 100);
-    return h('details', { class: 'level', open: next?.level === level },
-      h('summary', {},
-        h('span', { class: 'sign' }, name),
-        h('div', { class: 'level-head' },
-          h('strong', {}, about),
-          h('div', { class: 'hint' }, finished ? 'Level passed' : `${doneCount} of ${units.length} units complete`),
-          meter(finished ? units.length : doneCount, units.length)),
-        h('span', { class: `badge ${finished ? 'green' : ''}` }, finished ? '✓ Passed' : `${pct}%`)),
-      h('ol', { class: 'line-map' },
-        units.map((u) => h('li', {
-          class: [complete(u) || finished ? 'done' : '', u === next ? 'now' : ''].join(' ').trim() || null,
-        }, h('a', { href: `#/unit/${u.id}/${nextStepOf(u)}` },
-          h('span', {}, h('b', { lang: 'it' }, u.title), h('span', { class: 'hint' }, u.subtitle)), ticks(u)))),
-        h('li', { class: finished ? 'done test' : 'test' }, h('a', { href: `#/exam/${level}` },
-          h('span', {}, h('b', {}, `${name} skip test`), h('span', { class: 'hint' }, '20 questions · 80% to pass and unlock next level'))))));
+  Object.entries(LEVELS).forEach(([lvl, [name, about]]) => {
+    const p = levelPercent(lvl);
+    menu.append(h('button', {
+      type: 'button',
+      class: 'level-menu-item',
+      role: 'option',
+      'aria-selected': String(lvl === selectedLevel),
+      onclick: () => {
+        selectedLevel = lvl;
+        pathView();
+      },
+    },
+    h('span', {}, name, h('small', {}, about)),
+    h('span', { class: `badge ${p === 100 ? 'green' : ''}` }, p === 100 ? '✓ Done' : `${p}%`)));
   });
+
+  document.addEventListener('click', (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !pickerBtn.contains(e.target)) {
+      menu.hidden = true;
+      pickerBtn.setAttribute('aria-expanded', 'false');
+    }
+  }, { signal });
+
+  // Pill progress bar
+  const fill = h('span', { class: 'level-progress-fill' }, `${pct}%`);
+  fill.style.width = `${Math.max(pct, 12)}%`;
+  const progressBar = h('div', {
+    class: 'level-progress-track',
+    role: 'progressbar',
+    'aria-valuenow': pct,
+    'aria-valuemin': 0,
+    'aria-valuemax': 100,
+    'aria-label': `${levelTitle} progress`,
+  }, fill);
+
+  const header = h('section', { class: 'path-header anim-in' },
+    h('div', { class: 'level-picker-wrap' }, pickerBtn, menu),
+    progressBar,
+    h('div', { class: 'path-summary-row' },
+      h('p', { class: 'path-completed-label' },
+        finished ? `${units.length}/${units.length} units completed ✓` : `${doneCount}/${units.length} units completed`),
+      activeBite ? h('a', { class: 'path-next-chip', href: activeBite.href }, `Continue: ${activeBite.label}`, icon('arrowRight')) : null));
+
+  // Build open vertical medallion path
+  const nodes = [];
+  units.forEach((u, idx) => {
+    const stepCount = STEP_KEYS.filter((s) => s in done(u)).length;
+    const isDone = finished || complete(u);
+    const isActive = !isDone && u === activeUnit;
+    const uPct = isDone ? 100 : Math.round((stepCount / STEP_KEYS.length) * 100);
+    const globalIdx = course.units.indexOf(u);
+    const bite = isActive ? nextBiteOf(u) : null;
+
+    nodes.push(medallionNode({
+      href: `#/unit/${u.id}/${nextStepOf(u)}`,
+      emblem: UNIT_EMBLEMS[globalIdx % UNIT_EMBLEMS.length],
+      tone: idx,
+      pct: isActive && uPct === 0 ? 18 : uPct,
+      isDone,
+      isActive,
+      isFeatured: false,
+      pill: isActive && bite ? `Up next · ${bite.meta}` : null,
+      pillTone: 'blue',
+      title: u.title,
+      subtitle: stepCount > 0 && !isDone ? `${u.subtitle} · ${stepCount}/5 steps` : u.subtitle,
+      actionIcon: isDone ? 'check' : 'playCircle',
+    }));
+
+    // Insert featured Speaking Practice card after the 3rd unit (just like the reference)
+    if (idx === 2) {
+      nodes.push(medallionNode({
+        href: '#/talk',
+        emblem: '🎙️',
+        tone: 3,
+        pct: 100,
+        isDone: false,
+        isActive: false,
+        isFeatured: true,
+        pill: 'Speaking practice',
+        title: 'Speaking Italian',
+        subtitle: 'Free conversation with Giulia · live corrections',
+        actionIcon: 'chevronRight',
+      }));
+    }
+  });
+
+  // Level Skip Test at the bottom of the level
+  nodes.push(medallionNode({
+    href: `#/exam/${selectedLevel}`,
+    emblem: '🏆',
+    tone: 4,
+    pct: finished ? 100 : 25,
+    isDone: finished,
+    isActive: false,
+    isFeatured: true,
+    pill: 'Level test',
+    title: `${levelTitle.split(' ').pop()} Skip Test`,
+    subtitle: '20 questions · 80% to pass and unlock next level',
+    actionIcon: finished ? 'check' : 'chevronRight',
+  }));
+
+  const pathList = h('ol', { class: 'lesson-path anim-in' }, nodes);
 
   const savedBackup = !recoveryDismissed && progressWeight(state) === 0 ? readLocalBackup() : null;
   const recoveryBanner = savedBackup
@@ -357,7 +455,7 @@ function pathView() {
           }, 'Dismiss'))))
     : null;
 
-  view.replaceChildren(recoveryBanner, hero, stats, ...levels);
+  view.replaceChildren(...[recoveryBanner, header, pathList].filter(Boolean));
 }
 
 // --- Unit ---
@@ -1454,9 +1552,10 @@ function route() {
   stopSpeaking();
   releaseMicrophone();
   const [name = '', ...args] = location.hash.replace(/^#\/?/, '').split('/');
+  view.dataset.page = name || 'path';
   const views = { '': pathView, unit: unitView, review: reviewView, talk: talkView, words: wordsView, exam: examView, settings: settingsView };
   (views[name] ?? pathView)(...args);
-  document.querySelectorAll('.bar nav a').forEach((a) => {
+  document.querySelectorAll('.tabbar a').forEach((a) => {
     const target = a.dataset.nav ?? a.getAttribute('href').slice(2);
     const active = target === name || (target === '' && ['unit', 'exam'].includes(name));
     if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -1464,7 +1563,7 @@ function route() {
   window.scrollTo(0, 0);
 }
 
-initTheme();
+initShell();
 guard(async () => {
   [course] = await Promise.all([api.course(), refresh()]);
   window.addEventListener('hashchange', route);

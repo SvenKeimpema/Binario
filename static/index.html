@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>Binario — Learn Italian</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -10,24 +10,53 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <header class="bar">
-    <div class="bar-inner">
+  <header class="topbar">
+    <div class="topbar-inner">
       <a class="brand" href="#/">
-        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>Binario</span>
+        <span class="flag-circle" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="brand-name">Binario</span>
       </a>
-      <nav aria-label="Main">
-        <a href="#/" data-nav="">Path</a>
-        <a href="#/review" data-nav="review">Review <span id="due" class="count" hidden></span></a>
-        <a href="#/talk" data-nav="talk">Talk</a>
-        <a href="#/words" data-nav="words">Words</a>
-        <a href="#/settings" data-nav="settings">Settings</a>
-      </nav>
-      <button id="theme-toggle" type="button" class="theme-btn" aria-label="Switch color theme" title="Switch color theme"></button>
+      <div class="topbar-stats">
+        <a class="stat-pill" href="#/" id="streak-pill" title="Daily practice streak">
+          <span class="stat-icon flame" aria-hidden="true"></span>
+          <span id="streak-count">0</span>
+        </a>
+        <a class="icon-badge-btn" href="#/review" id="top-review-btn" title="Spaced repetition review" aria-label="Review">
+          <span class="btn-ic" id="top-review-ic" aria-hidden="true"></span>
+          <span id="top-due" class="dot-badge" hidden></span>
+        </a>
+        <a class="icon-badge-btn" href="#/talk" id="top-talk-btn" title="Talk with Giulia" aria-label="Free talk">
+          <span class="btn-ic" id="top-talk-ic" aria-hidden="true"></span>
+        </a>
+        <button id="theme-toggle" type="button" class="icon-badge-btn" aria-label="Switch color theme" title="Switch color theme"></button>
+      </div>
     </div>
   </header>
   <p id="status" class="status" role="status" hidden></p>
   <main id="view" tabindex="-1"></main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/" data-nav="">
+      <span class="tab-ic" data-icon="learn" aria-hidden="true"></span>
+      <span>Learn</span>
+    </a>
+    <a href="#/review" data-nav="review">
+      <span class="tab-ic" data-icon="review" aria-hidden="true"></span>
+      <span>Review</span>
+      <span id="due" class="tab-badge" hidden></span>
+    </a>
+    <a href="#/talk" data-nav="talk">
+      <span class="tab-ic" data-icon="talk" aria-hidden="true"></span>
+      <span>Talk</span>
+    </a>
+    <a href="#/words" data-nav="words">
+      <span class="tab-ic" data-icon="words" aria-hidden="true"></span>
+      <span>Words</span>
+    </a>
+    <a href="#/settings" data-nav="settings">
+      <span class="tab-ic" data-icon="profile" aria-hidden="true"></span>
+      <span>Settings</span>
+    </a>
+  </nav>
   <div id="toast" role="alert"></div>
 </body>
 </html>
