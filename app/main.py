@@ -1,5 +1,6 @@
 """Local web server for the Italian tutor. Binds to this computer only."""
 import asyncio
+import base64
 import io
 import os
 from contextlib import asynccontextmanager
@@ -7,12 +8,13 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import course, tutor
+from .bridge import WorkerError, bridge
 from .phone import COOKIE, Phone
 from .speech import VOICES, speech
 from .store import Store
@@ -34,9 +36,16 @@ Level = Literal["a1", "a2", "b1", "b2"]
 Text = Field(min_length=1, max_length=2000)
 
 
+def _worker_token() -> str:
+    return os.environ.get("ITALIAN_WORKER_TOKEN", "").strip()
+
+
 async def warm_up() -> None:
     """Load the models at startup so the first sentence isn't slow."""
     global speech_error
+    if _worker_token():
+        print("Remote worker mode active. Waiting for local PC worker on /api/worker/ws.")
+        return
     try:
         if os.environ.get("ITALIAN_AUTO_DOWNLOAD_MODELS") == "1":
             from scripts import download_models
@@ -100,6 +109,23 @@ async def tutor_error(_: Request, error: tutor.TutorError):
     return JSONResponse({"detail": str(error)}, 503)
 
 
+@app.exception_handler(WorkerError)
+async def worker_error(_: Request, error: WorkerError):
+    return JSONResponse({"detail": error.detail}, error.status)
+
+
+@app.websocket("/api/worker/ws")
+async def worker_ws(ws: WebSocket):
+    token = _worker_token()
+    if not bridge.check_token(token, ws.headers.get("authorization")):
+        await ws.close(code=4401, reason="Unauthorized")
+        return
+    try:
+        await bridge.attach(ws)
+    except WebSocketDisconnect:
+        pass
+
+
 # --- course and progress ---
 
 
@@ -148,8 +174,30 @@ def get_state():
 
 @app.get("/api/health")
 async def health():
-    installed = await tutor.models()
     model = store.settings()["model"]
+    if _worker_token():
+        if not bridge.connected:
+            return {
+                "speech": False,
+                "speech_error": "Local worker is offline. Start 'Start Local Worker.bat' on your PC to enable voice & AI.",
+                "device": None,
+                "ollama": False,
+                "models": [],
+                "model_ready": False,
+                "worker": "offline",
+            }
+        data = await bridge.call("health", timeout=15)
+        installed = data.get("models") or []
+        return {
+            "speech": bool(data.get("speech")),
+            "speech_error": data.get("speech_error"),
+            "device": data.get("device"),
+            "ollama": bool(data.get("ollama")),
+            "models": installed,
+            "model_ready": model in installed,
+            "worker": "connected",
+        }
+    installed = await tutor.models()
     return {
         "speech": bool(speech.whisper and speech.kokoro),
         "speech_error": speech_error,
@@ -239,11 +287,14 @@ async def stt(request: Request):
             raise HTTPException(413, "That recording is too long.")
     if not audio:
         raise HTTPException(422, "The recording is empty.")
-    try:
-        result = await asyncio.to_thread(speech.transcribe, bytes(audio))
-    except Exception as error:
-        print(f"Transcription failed: {error!r}")
-        raise HTTPException(500, "The recording could not be read. Try again.") from error
+    if _worker_token():
+        result = await bridge.call("stt", {"audio_b64": base64.b64encode(bytes(audio)).decode("ascii")})
+    else:
+        try:
+            result = await asyncio.to_thread(speech.transcribe, bytes(audio))
+        except Exception as error:
+            print(f"Transcription failed: {error!r}")
+            raise HTTPException(500, "The recording could not be read. Try again.") from error
     if result["text"]:
         store.log("spoken")
     return result
@@ -257,12 +308,16 @@ class Speak(BaseModel):
 @app.post("/api/tts")
 async def tts(body: Speak):
     settings = store.settings()
-    speed = settings["speed"] * (0.75 if body.slow else 1)
-    try:
-        audio = await asyncio.to_thread(speech.speak, body.text, settings["voice"], max(speed, 0.5))
-    except Exception as error:
-        print(f"Speech synthesis failed: {error!r}")
-        raise HTTPException(500, "The voice could not read that.") from error
+    speed = max(settings["speed"] * (0.75 if body.slow else 1), 0.5)
+    if _worker_token():
+        data = await bridge.call("tts", {"text": body.text, "voice": settings["voice"], "speed": speed})
+        audio = base64.b64decode(data["audio_b64"])
+    else:
+        try:
+            audio = await asyncio.to_thread(speech.speak, body.text, settings["voice"], speed)
+        except Exception as error:
+            print(f"Speech synthesis failed: {error!r}")
+            raise HTTPException(500, "The voice could not read that.") from error
     return Response(audio, media_type="audio/wav")
 
 
@@ -299,7 +354,12 @@ async def post_chat(body: Chat):
         about = f" The learner wants to talk about: {body.topic}." if body.topic else ""
         role = f"You are Giulia, a friendly and curious Italian from Bologna, chatting freely.{about}"
     messages = tutor.chat_messages(role, body.level, [m.model_dump() for m in body.history])
-    stream = tutor.chat(store.settings()["model"], messages)
+    model = store.settings()["model"]
+    stream = (
+        bridge.stream("chat", {"model": model, "messages": messages})
+        if _worker_token()
+        else tutor.chat(model, messages)
+    )
     # Take the first piece now, so a missing model is a proper error and not a broken stream.
     first = await anext(stream, "")
 
@@ -313,26 +373,37 @@ async def post_chat(body: Chat):
 
 @app.post("/api/feedback")
 async def post_feedback(body: Said):
-    return await tutor.feedback(store.settings()["model"], body.text, body.context)
+    model = store.settings()["model"]
+    if _worker_token():
+        return await bridge.call("feedback", {"model": model, "text": body.text, "context": body.context})
+    return await tutor.feedback(model, body.text, body.context)
 
 
 @app.post("/api/lookup")
 async def post_lookup(body: Said):
-    return await tutor.lookup(store.settings()["model"], body.text, body.context)
+    model = store.settings()["model"]
+    if _worker_token():
+        return await bridge.call("lookup", {"model": model, "text": body.text, "context": body.context})
+    return await tutor.lookup(model, body.text, body.context)
 
 
 @app.post("/api/translate")
 async def post_translate(body: Said):
-    return {"en": await tutor.translate(store.settings()["model"], body.text)}
+    model = store.settings()["model"]
+    if _worker_token():
+        return await bridge.call("translate", {"model": model, "text": body.text})
+    return {"en": await tutor.translate(model, body.text)}
 
 
 @app.post("/api/hint")
 async def post_hint(body: Chat):
     unit = course.unit(body.unit) if body.unit else None
     goal = unit["chat"]["goal"] if unit else (body.topic or "Chat freely in Italian")
-    hints = await tutor.reply_hints(
-        store.settings()["model"], body.level, goal, [m.model_dump() for m in body.history]
-    )
+    model = store.settings()["model"]
+    history = [m.model_dump() for m in body.history]
+    if _worker_token():
+        return await bridge.call("hint", {"model": model, "level": body.level, "goal": goal, "history": history})
+    hints = await tutor.reply_hints(model, body.level, goal, history)
     return {"hints": hints}
 
 
@@ -344,7 +415,12 @@ async def post_more_words(body: UnitRef):
     known = [w["it"] for w in unit["words"]]
     known += [c["it"] for c in store.cards() if c["unit"] == body.unit]
     taught = {w["it"].lower() for u in course.units() for w in u["words"]}
-    return {"words": await tutor.more_words(store.settings()["model"], unit, known, taught)}
+    model = store.settings()["model"]
+    if _worker_token():
+        return await bridge.call(
+            "more_words", {"model": model, "unit": unit, "known": known, "taught": sorted(taught)}
+        )
+    return {"words": await tutor.more_words(model, unit, known, taught)}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
@@ -369,6 +445,7 @@ def main() -> None:
                 app,
                 log_level="warning",
                 proxy_headers=bool(ALLOWED_HOSTS),
+                ws_max_size=32 * 1024 * 1024,
                 **options,
             )
         )

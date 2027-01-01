@@ -129,3 +129,66 @@ def test_phone_address_needs_the_key():
         assert phone.key in client.get("/api/phone").json()["url"]
     finally:
         phone.ip = None
+
+
+def test_worker_bridge_auth_and_forwarding(monkeypatch):
+    import asyncio
+    import json
+
+    from app.bridge import WorkerBridge
+
+    monkeypatch.setenv("ITALIAN_WORKER_TOKEN", "super-secret-token")
+
+    # Offline worker reports clear status and 503 on AI endpoints.
+    health_offline = client.get("/api/health").json()
+    assert health_offline["worker"] == "offline"
+    assert client.post("/api/translate", json={"text": "ciao"}).status_code == 503
+
+    # Wrong token is rejected on the WebSocket endpoint.
+    with pytest.raises(Exception):
+        with client.websocket_connect("/api/worker/ws", headers={"Authorization": "Bearer wrong"}):
+            pass
+
+    # Valid token is accepted on the WebSocket endpoint.
+    with client.websocket_connect(
+        "/api/worker/ws", headers={"Authorization": "Bearer super-secret-token"}
+    ):
+        pass
+
+    # Verify RPC call and streaming through WorkerBridge directly.
+    async def exercise_bridge():
+        b = WorkerBridge()
+        assert b.check_token("tok", "Bearer tok")
+        assert not b.check_token("tok", "Bearer nope")
+        assert not b.check_token("", "Bearer ")
+
+        inbox: asyncio.Queue[str] = asyncio.Queue()
+
+        class FakeWS:
+            async def accept(self):
+                pass
+
+            async def send_text(self, text: str):
+                req = json.loads(text)
+                if req["op"] == "translate":
+                    await inbox.put(json.dumps({"id": req["id"], "type": "result", "data": {"en": "good morning"}}))
+                elif req["op"] == "chat":
+                    await inbox.put(json.dumps({"id": req["id"], "type": "chunk", "data": "Ciao "}))
+                    await inbox.put(json.dumps({"id": req["id"], "type": "chunk", "data": "amico!"}))
+                    await inbox.put(json.dumps({"id": req["id"], "type": "done"}))
+
+            async def receive_text(self):
+                return await inbox.get()
+
+            async def close(self, code=1000, reason=""):
+                pass
+
+        attach_task = asyncio.create_task(b.attach(FakeWS()))
+        await asyncio.sleep(0)
+        assert b.connected
+        assert await b.call("translate", {"text": "buongiorno"}) == {"en": "good morning"}
+        chunks = [c async for c in b.stream("chat", {"model": "m", "messages": []})]
+        assert "".join(chunks) == "Ciao amico!"
+        attach_task.cancel()
+
+    asyncio.run(exercise_bridge())
