@@ -16,7 +16,7 @@ An Italian tutor that runs entirely on this computer, from A1 to B2.
 
 | Part | Tool |
 | --- | --- |
-| Speech recognition | Whisper large-v3-turbo (faster-whisper), on the GPU with CPU fallback |
+| Speech recognition | Whisper large-v3 (faster-whisper), on the GPU with CPU fallback |
 | Italian voice | Kokoro (`if_sara`, `im_nicola`), on the CPU |
 | Conversation, corrections, look-ups | Ollama, `gemma4:e4b` by default |
 | Server | FastAPI, reachable from this computer only |

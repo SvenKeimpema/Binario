@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 MODELS = Path(os.environ.get("ITALIAN_MODELS_DIR", Path(__file__).resolve().parent.parent / "models"))
+WHISPER_MODEL = os.environ.get("ITALIAN_WHISPER_MODEL", "large-v3").strip() or "large-v3"
 VOICES = {"if_sara": "Sara", "im_nicola": "Nicola"}
 
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -46,20 +47,33 @@ class Speech:
                     str(MODELS / "kokoro-v1.0.onnx"), str(MODELS / "voices-v1.0.bin")
                 )
 
+    def _whisper_path(self) -> Path:
+        preferred = MODELS / f"whisper-{WHISPER_MODEL}"
+        if (preferred / "model.bin").exists():
+            return preferred
+        legacy = MODELS / "whisper"
+        if (legacy / "model.bin").exists():
+            return legacy
+        return preferred
+
     def _load_whisper(self) -> None:
         _add_cuda_dlls()
         from faster_whisper import WhisperModel
 
-        path = str(MODELS / "whisper")
-        try:
-            model = WhisperModel(path, device="cuda", compute_type="int8_float16")
-            # The CUDA libraries are only touched on first use, so prove they work now.
-            list(model.transcribe(np.zeros(16000, dtype=np.float32), language="it")[0])
-            self.whisper, self.device = model, "cuda"
-        except Exception as error:  # no usable GPU: slower, but still works
-            print(f"Whisper is using the CPU ({error})")
-            self.whisper = WhisperModel(path, device="cpu", compute_type="int8")
-            self.device = "cpu"
+        path = str(self._whisper_path())
+        last_error: Exception | None = None
+        for compute_type in ("float16", "int8_float16"):
+            try:
+                model = WhisperModel(path, device="cuda", compute_type=compute_type)
+                # The CUDA libraries are only touched on first use, so prove they work now.
+                list(model.transcribe(np.zeros(16000, dtype=np.float32), language="it")[0])
+                self.whisper, self.device = model, "cuda"
+                return
+            except Exception as error:  # no usable GPU or unsupported compute type
+                last_error = error
+        print(f"Whisper is using the CPU ({last_error})")
+        self.whisper = WhisperModel(path, device="cpu", compute_type="int8")
+        self.device = "cpu"
 
     def transcribe(self, audio: bytes) -> dict:
         self.load()

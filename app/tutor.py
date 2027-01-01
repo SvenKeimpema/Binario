@@ -158,10 +158,10 @@ RULES = [
 
 
 def tidy_feedback(result: dict) -> dict:
-    """Drops notes that change nothing or only capital letters, and applies RULES."""
+    """Drops notes that change nothing or only capital letters/punctuation, and applies RULES."""
 
     def plain(text: str) -> str:
-        return text.strip(" .,!?").casefold()
+        return re.sub(r"\s+", " ", re.sub(r"[.,!?;:«»\"()—–\-…]+", " ", text)).strip().casefold()
 
     notes = [n for n in result["notes"] if plain(n["wrong"]) != plain(n["right"])]
     if not result["has_errors"]:
