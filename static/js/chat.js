@@ -1,11 +1,12 @@
 import { api } from './api.js';
 import { speak, speechQueue, stopSpeaking } from './audio.js';
-import { takeSentences } from './text.js';
+import { sameSentence, takeSentences } from './text.js';
 import { guard, h, icon, meter, micButton, playButton, toast } from './ui.js';
 
 // A spoken conversation with the local AI.
 // `setup` is { unit, level, topic, name, goal, targetTurns?, vocab?, nextHref?, nextLabel? }.
-export function conversation(root, setup, { signal, onturn = () => {}, onfinish } = {}) {
+export function conversation(root, setup, options = {}) {
+  const { signal, onturn = () => {}, onfinish } = options;
   const history = [];
   const corrections = [];
   let handsFree = false;
@@ -222,12 +223,65 @@ export function conversation(root, setup, { signal, onturn = () => {}, onfinish 
     try {
       const result = await api.feedback(text, question);
       if (!result.has_errors) { note.replaceChildren(h('span', { class: 'fine' }, '✓ Natural Italian')); return; }
-      corrections.push({ text, ...result });
-      note.replaceChildren(correction(result));
+      const entry = { text, fixed: false, ...result };
+      corrections.push(entry);
+      selfCorrect(entry, note);
     } catch {
       note.textContent = 'Could not check this sentence.';
     }
   }
+
+  // Points at the mistake and lets the learner repair it before showing the answer.
+  function selfCorrect(entry, note) {
+    const spots = entry.notes.map((n) => n.wrong).filter(Boolean);
+    const attempt = h('input', {
+      type: 'text', lang: 'it', autocomplete: 'off', maxlength: 1000, value: entry.text,
+      'aria-label': 'Your corrected sentence',
+    });
+    const show = (said) => {
+      entry.fixed = said !== undefined && sameSentence(said, entry.corrected);
+      note.replaceChildren(...[
+        entry.fixed ? h('p', { class: 'fine', role: 'status' }, '✓ You fixed it yourself') : null,
+        correction(entry),
+      ].filter(Boolean));
+    };
+    note.replaceChildren(h('form', {
+      class: 'self-correct',
+      onsubmit: (event) => {
+        event.preventDefault();
+        if (attempt.value.trim()) show(attempt.value);
+      },
+    },
+    h('p', {}, spots.length ? 'Nearly! Look again at: ' : 'Nearly! Something is missing. Can you fix it?',
+      spots.flatMap((spot, i) => [i ? ', ' : '', h('b', { lang: 'it' }, spot)])),
+    attempt,
+    h('div', { class: 'row' },
+      h('button', { type: 'submit', class: 'sm-btn' }, 'Check my fix'),
+      h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => show() }, 'Show correction'))));
+    note.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // Corrected sentences go into Review, so the same mistake comes up again in a few days.
+  const saveCorrections = () => {
+    const button = h('button', {
+      type: 'button',
+      onclick: guard(async () => {
+        button.disabled = true;
+        try {
+          const words = [];
+          for (const { corrected } of corrections) {
+            if (corrected.length > 200) continue;
+            const { en } = await api.translate(corrected);
+            words.push({ it: corrected, en: en.slice(0, 200) });
+          }
+          if (!words.length) throw new Error('These sentences are too long for a review card.');
+          await api.addCards(words, setup.unit ?? null, 'chat', true);
+          button.replaceWith(h('span', { class: 'badge green' }, 'Saved to Review'));
+        } finally { button.disabled = false; }
+      }),
+    }, icon('review'), 'Add these to Review');
+    return button;
+  };
 
   const correction = (result, withAudio = false) => h('div', { class: 'correction' },
     h('div', { class: 'row' },
@@ -240,13 +294,16 @@ export function conversation(root, setup, { signal, onturn = () => {}, onfinish 
     onfinish?.(turns);
     const again = corrections.map((c) => h('li', {},
       h('p', { class: 'hint', lang: 'it' }, `You said: ${c.text}`),
+      c.fixed ? h('p', { class: 'fine' }, '✓ You fixed it yourself') : null,
       correction(c, true)));
     root.replaceChildren(h('section', { class: 'panel' },
       h('h2', {}, turns ? `Great session — ${turns} ${turns === 1 ? 'turn' : 'turns'}` : 'Conversation ended'),
       corrections.length
-        ? [h('p', {}, 'Listen to these corrected sentences and say them out loud once more:'), h('ul', { class: 'plain' }, again)]
+        ? [h('p', {}, 'Listen to these corrected sentences and say them out loud once more:'), h('ul', { class: 'plain' }, again), saveCorrections()]
         : h('p', {}, turns ? 'Zero grammar corrections this time!' : 'Start again whenever you like.'),
+      turns ? h('p', { class: 'hint' }, 'Having the same conversation again makes you more fluent: the ideas are ready, so you can focus on the Italian.') : null,
       h('div', { class: 'row' },
+        turns ? h('button', { type: 'button', onclick: () => conversation(root, setup, options) }, icon('refresh'), 'Talk it through again') : null,
         setup.nextHref ? h('a', { class: 'button primary', href: setup.nextHref }, setup.nextLabel ?? 'Next unit', icon('arrowRight')) : null,
         h('a', { class: setup.nextHref ? 'button' : 'button primary', href: '#/' }, 'Back to the path'))));
   }

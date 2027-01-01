@@ -40,7 +40,7 @@ jobs:
 
       - name: Run JS tests & syntax check
         run: |
-          node --test tests/text.test.mjs
+          node --test tests/*.test.mjs
           for f in static/js/*.js; do node --check "$f"; done
 
   docker:

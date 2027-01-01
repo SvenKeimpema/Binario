@@ -2,6 +2,7 @@ import { api, setUnauthorizedHandler } from './api.js';
 import { releaseMicrophone, speak, stopSpeaking } from './audio.js';
 import { conversation } from './chat.js';
 import { choiceItQuestion, choiceQuestion, clozeChoiceQuestion, listenQuestion, runQuestions } from './questions.js';
+import { oldDrills, pickReviews, reviewStyle, spread, warmUpCards, wordSteps } from './plan.js';
 import { checkTyped, chunkItems, compareSpeech, shuffle } from './text.js';
 import {
   grammarBlocks,
@@ -120,7 +121,6 @@ function drillRoundsOf(unit) {
 
 function lessonsOf(unit) {
   const levelPool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.words);
-  const phrasePool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.phrases);
   const drillPool = drillDistractors(unit);
   const savedSet = new Set(state.cards.map((c) => c.it.toLowerCase()));
   const introCard = (item, heading) => ({
@@ -132,102 +132,109 @@ function lessonsOf(unit) {
   });
 
   const chunks = chunkItems(unit.words, 5);
-  const w1 = chunks[0] ?? unit.words.slice(0, 5);
-  const w2 = chunks[1] ?? unit.words.slice(5, 10);
+  const w1 = chunks[0] ?? [];
+  const w2 = chunks[1] ?? [];
   const w3 = chunks.slice(2).flat();
+  const withGrammar = w3.slice(0, 2);
+  const withSpeaking = w3.slice(2);
   const p = unit.phrases;
   const d = unit.drills;
   const { emblem } = unitScene(unit);
+
+  // Every new word is met, recognised a little later, and then written from memory.
+  let heard = 0;
+  const wordCards = (words, firstHeading = 'New word') => wordSteps(words).map(({ step, item }, i) => {
+    if (step === 'intro') return introCard(item, i === 0 ? firstHeading : 'New word');
+    if (step === 'produce') return { type: 'write', ...item };
+    return heard++ % 2 ? listenQuestion(item, levelPool) : choiceQuestion(item, levelPool);
+  });
+  // Due words from earlier lessons open the lesson, and the answers count as their review.
+  const warmUp = (words) => warmUpCards(state.cards, today(), words).map((card) => {
+    const { it, en, reps, id } = card;
+    const item = { it, en, cardId: id, old: true };
+    return reps ? { type: 'write', ...item } : choiceQuestion(item, levelPool);
+  });
 
   return [
     {
       key: 'learn',
       title: 'First words',
-      subtitle: `${w1.slice(0, 3).map((w) => w.it).join(', ')} · ~2 min`,
+      subtitle: `${w1.slice(0, 3).map((w) => w.it).join(', ')} · ~4 min`,
       emblem,
-      minutes: 2,
+      minutes: 4,
       wordsToAdd: w1,
-      build: () => {
-        const cards = [];
-        if (w1[0]) cards.push(introCard(w1[0], `Welcome to ${unit.title}! 🎉`));
-        if (w1[1]) cards.push(introCard(w1[1], 'New word'));
-        if (w1[0]) cards.push(choiceQuestion(w1[0], levelPool));
-        if (w1[2]) cards.push(introCard(w1[2], 'New word'));
-        if (w1[3]) cards.push(introCard(w1[3], 'New word'));
-        if (w1[1]) cards.push(listenQuestion(w1[1], levelPool));
-        if (w1[4]) cards.push(introCard(w1[4], 'New word'));
-        if (w1[2]) cards.push(choiceItQuestion(w1[2], levelPool));
-        if (w1[3]) cards.push(choiceQuestion(w1[3], levelPool));
-        if (w1[0]) cards.push({ type: 'speak', ...w1[0] });
-        return cards;
-      },
+      build: () => [
+        ...warmUp(w1),
+        ...wordCards(w1, `Welcome to ${unit.title}! 🎉`),
+        { type: 'speak', ...w1[0] },
+      ],
     },
     {
       key: 'words',
       title: 'More vocabulary',
-      subtitle: `${w2.slice(0, 3).map((w) => w.it).join(', ')} · ~2 min`,
+      subtitle: `${w2.slice(0, 3).map((w) => w.it).join(', ')} · ~4 min`,
       emblem: '📚',
-      minutes: 2,
+      minutes: 4,
       wordsToAdd: w2,
-      build: () => {
-        const cards = [];
-        if (w2[0]) cards.push(introCard(w2[0], 'New word'));
-        if (w2[1]) cards.push(introCard(w2[1], 'New word'));
-        if (w2[0]) cards.push(choiceQuestion(w2[0], levelPool));
-        if (w2[2]) cards.push(introCard(w2[2], 'New word'));
-        if (w2[3]) cards.push(introCard(w2[3], 'New word'));
-        if (w2[1]) cards.push(listenQuestion(w2[1], levelPool));
-        if (w2[4]) cards.push(introCard(w2[4], 'New word'));
-        if (w2[2]) cards.push(choiceItQuestion(w2[2], levelPool));
-        if (w2[3]) cards.push({ type: 'write', ...w2[3] });
-        if (w2[0]) cards.push({ type: 'speak', ...w2[0] });
-        return cards;
-      },
+      build: () => [
+        ...warmUp(w2),
+        ...wordCards(w2),
+        { type: 'speak', ...w2[0] },
+      ],
     },
     {
       key: 'drills',
       title: unit.grammar.title,
-      subtitle: 'Grammar tip, key phrases & fill-in-the-blank · ~2 min',
+      subtitle: 'Grammar tip, key phrases & fill-in-the-blank · ~4 min',
       emblem: '💡',
-      minutes: 2,
-      wordsToAdd: w3,
+      minutes: 4,
+      wordsToAdd: withGrammar,
       build: () => {
-        const cards = [
+        const studied = (u) => passed(u.level) || 'drills' in done(u);
+        const old = oldDrills(course.units, course.units.indexOf(unit), studied)
+          .map((drill) => ({ type: 'cloze', ...drill, old: true }));
+        // The new rule on its own first, then mixed with other material and older rules.
+        const focused = [
           { type: 'tip', heading: 'Grammar tip', title: unit.grammar.title, lines: unit.grammar.lines },
+          clozeChoiceQuestion(d[0], drillPool),
+          clozeChoiceQuestion(d[1], drillPool),
         ];
-        if (p[0]) cards.push(introCard(p[0], 'Key phrase'));
-        if (d[0]) cards.push(clozeChoiceQuestion(d[0], drillPool));
-        if (p[1]) cards.push(introCard(p[1], 'Key phrase'));
-        if (d[1]) cards.push(clozeChoiceQuestion(d[1], drillPool));
-        w3.slice(0, 2).forEach((w) => cards.push(introCard(w, 'New word')));
-        if (d[2]) cards.push(clozeChoiceQuestion(d[2], drillPool));
-        if (p[2]) cards.push(introCard(p[2], 'Key phrase'));
-        if (p[0]) cards.push({ type: 'order', ...p[0] });
-        if (w3[0]) cards.push(choiceItQuestion(w3[0], levelPool));
-        return cards;
+        const mixed = spread([
+          introCard(p[0], 'Key phrase'),
+          introCard(p[1], 'Key phrase'),
+          { type: 'cloze', ...d[2] },
+          { type: 'order', ...p[0] },
+          introCard(p[2], 'Key phrase'),
+          { type: 'cloze', ...d[3] },
+          { type: 'order', ...p[1] },
+        ], wordCards(withGrammar));
+        return [...warmUp(withGrammar), ...focused, ...spread(mixed, old)];
       },
     },
     {
       key: 'speak',
       title: 'Speak & build',
-      subtitle: 'Pronunciation, sentence building & listening · ~2 min',
+      subtitle: 'Say it from memory, sentence building & listening · ~4 min',
       emblem: '🎙️',
-      minutes: 2,
-      wordsToAdd: w3.slice(2),
-      build: () => {
-        const cards = [];
-        if (p[3]) cards.push(introCard(p[3], 'Key phrase'));
-        if (p[0]) cards.push({ type: 'speak', ...p[0] });
-        if (d[3]) cards.push(clozeChoiceQuestion(d[3], drillPool));
-        if (p[4]) cards.push(introCard(p[4], 'Key phrase'));
-        if (p[1]) cards.push({ type: 'speak', ...p[1] });
-        if (p[2]) cards.push({ type: 'order', ...p[2] });
-        if (d[4]) cards.push({ type: 'cloze', ...d[4] });
-        if (p[5]) cards.push(introCard(p[5], 'Key phrase'));
-        if (p[3]) cards.push({ type: 'speak', ...p[3] });
-        if (p[4]) cards.push(listenQuestion(p[4], phrasePool));
-        return cards;
-      },
+      minutes: 4,
+      wordsToAdd: withSpeaking,
+      build: () => [
+        ...warmUp(withSpeaking),
+        ...spread([
+          introCard(p[3], 'Key phrase'),
+          { type: 'speak', ...p[3] },
+          { type: 'say', ...p[0] },
+          introCard(p[4], 'Key phrase'),
+          { type: 'cloze', ...d[4] },
+          { type: 'dictation', ...p[4] },
+          introCard(p[5], 'Key phrase'),
+          { type: 'order', ...p[2] },
+          { type: 'say', ...p[1] },
+          { type: 'speak', ...p[5] },
+          { type: 'cloze', ...d[5] },
+          { type: 'say', ...p[3] },
+        ], wordCards(withSpeaking)),
+      ],
     },
     {
       key: 'chat',
@@ -252,9 +259,12 @@ function nextBiteOf(unit) {
   };
 }
 
+const daysUntil = (due) => Math.round((new Date(due) - new Date(today())) / 864e5);
+
 // Matches SM-2 schedule in app/store.py so review buttons can preview intervals.
 function previewInterval(card, grade) {
   if (grade === 0) return 'now';
+  if (card.due > today()) return `${daysUntil(card.due)}d`; // Ahead of time: the plan doesn't change.
   const ease = Math.max(1.3, card.ease + ({ 1: -0.15, 2: 0, 3: 0.15 }[grade]));
   let days;
   if (card.reps === 0) days = grade === 3 ? 3 : 1;
@@ -668,7 +678,7 @@ function showLessonComplete(unit, lesson, score) {
       h('h2', { class: 'lesson-complete-title' }, `${pct}% right on the first try`),
       h('p', { class: 'lesson-complete-sub' }, `${unit.title} · ${lesson.title}`),
       h('p', { class: 'hint' }, score >= PASS
-        ? 'Great work! Your new words are now in your Review deck.'
+        ? 'Great work! Your new words come back in Review tomorrow, when recalling them helps most.'
         : 'Nice effort — another quick pass will lock these in.')),
     h('div', { class: 'lesson-dock' },
       primaryCta,
@@ -718,9 +728,6 @@ function unitView(id, step = null) {
 
   // Card lesson launches IMMEDIATELY into the full-screen Busuu player!
   guard(async () => {
-    if (lesson.wordsToAdd?.length) {
-      api.addCards(lesson.wordsToAdd, unit.id, 'course').then(() => refresh()).catch(() => {});
-    }
     const cards = lesson.build();
     const { sceneKey, emblem } = unitScene(unit);
     const score = await runQuestions(view, cards, {
@@ -739,9 +746,14 @@ function unitView(id, step = null) {
         toast(`Saved "${item.it}" to your Words.`);
         return true;
       },
+      onAnswer: (q, ok) => {
+        if (q.cardId) api.review(q.cardId, ok ? 2 : 0).then(refresh).catch(() => {});
+      },
       onExit: () => { location.hash = '#/'; },
     });
     if (score === null || signal.aborted) return;
+    // Only now: words the learner hasn't been taught yet don't belong in Review.
+    if (lesson.wordsToAdd.length) await api.addCards(lesson.wordsToAdd, unit.id, 'course', true);
     await saveStep(unit.id, lesson.key, score);
     if (!signal.aborted) {
       showLessonComplete(unit, lesson, score);
@@ -1440,11 +1452,11 @@ function talkView() {
 function reviewView() {
   const { signal } = page;
   const due = dueCards();
-  let mode = localStorage.getItem('binario-review-mode') || 'flip-it';
+  let mode = localStorage.getItem('binario-review-mode') || 'smart';
   let batchSize = Number(localStorage.getItem('binario-review-size') || '10');
 
   const startSession = (cards, limit) => {
-    const queue = shuffle(cards).slice(0, limit);
+    const queue = pickReviews(cards, limit);
     const total = queue.length;
     let seen = 0;
     let remembered = 0;
@@ -1471,6 +1483,7 @@ function reviewView() {
         return;
       }
 
+      const style = mode === 'smart' ? reviewStyle(card) : mode;
       let revealed = false;
       const answer = h('div', { class: 'answer', role: 'status' });
       const gradeCard = (grade, buttons) => guard(async () => {
@@ -1517,7 +1530,7 @@ function reviewView() {
       };
 
       const ask = h('div', {});
-      if (mode === 'type') {
+      if (style === 'type') {
         const input = h('input', { type: 'text', lang: 'it', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Type in Italian…', 'aria-label': 'Your answer' });
         ask.append(
           h('form', {
@@ -1540,23 +1553,23 @@ function reviewView() {
             h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => reveal(0) }, 'Show answer')));
         setTimeout(() => input.focus(), 0);
       } else {
-        if (mode === 'flip-it') speak(card.it).catch(() => {});
+        if (style === 'flip-it') speak(card.it).catch(() => {});
         const flipBtn = h('button', { type: 'button', class: 'primary', onclick: () => reveal(2) }, 'Show answer', h('kbd', {}, 'Space'));
         ask.append(
           h('div', { class: 'row' },
-            mode === 'flip-it' ? playButton(card.it) : null,
-            mode === 'flip-it' ? playButton(card.it, { slow: true }) : null,
+            style === 'flip-it' ? playButton(card.it) : null,
+            style === 'flip-it' ? playButton(card.it, { slow: true }) : null,
             flipBtn));
         window.addEventListener('keydown', (e) => {
           if (revealed) return;
           if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); reveal(2); }
-          else if (e.key.toLowerCase() === 'r' && mode === 'flip-it') speak(card.it).catch(() => {});
+          else if (e.key.toLowerCase() === 'r' && style === 'flip-it') speak(card.it).catch(() => {});
         }, { signal: cardAbort.signal });
       }
 
-      const frontPrompt = mode === 'flip-it' ? card.it : card.en;
-      const frontLang = mode === 'flip-it' ? 'it' : 'en';
-      const frontKind = mode === 'flip-it' ? 'What does this mean?' : 'Say or recall in Italian';
+      const frontPrompt = style === 'flip-it' ? card.it : card.en;
+      const frontLang = style === 'flip-it' ? 'it' : 'en';
+      const frontKind = style === 'flip-it' ? 'What does this mean?' : 'Say or recall in Italian';
 
       view.replaceChildren(
         h('div', { class: 'between q-meta' },
@@ -1581,6 +1594,7 @@ function reviewView() {
   }
 
   const modes = [
+    ['smart', 'Smart (recommended)'],
     ['flip-it', 'Flashcards (IT → EN)'],
     ['flip-en', 'Flashcards (EN → IT)'],
     ['type', 'Type & Speak (EN → IT)'],
@@ -1626,6 +1640,7 @@ function reviewView() {
       h('h2', {}, due.length ? 'Ready for a quick review?' : 'Nothing due right now'),
       h('p', { class: 'kind' }, 'Practice style'),
       modePicker,
+      h('p', { class: 'hint' }, 'Smart asks for the meaning of new words, and makes you produce the Italian once you have recalled them.'),
       h('p', { class: 'kind' }, 'Session length'),
       sizePicker,
       h('div', { class: 'row' },
@@ -1675,7 +1690,7 @@ function wordsView() {
 
     list.replaceChildren(...cards.map((c) => {
       const [mLabel, mTone] = masteryOf(c);
-      const dueText = c.due <= today() ? 'due now' : `in ${Math.round((new Date(c.due) - new Date(today())) / 864e5)}d`;
+      const dueText = c.due <= today() ? 'due now' : `in ${daysUntil(c.due)}d`;
       const li = h('li', {});
       const renderRow = () => {
         li.replaceChildren(

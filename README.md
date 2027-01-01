@@ -8,9 +8,19 @@ An Italian tutor that runs entirely on this computer, from A1 to B2.
 
 - **Path**: 40 units (10 per level), each with grammar, words, exercises, speaking and a role-play.
   A test per level (80% to pass) lets you skip ahead.
-- **Talk**: free spoken conversation with corrections. Tap a word in a reply to look it up and save it.
-- **Review**: spaced repetition of your words, by voice or keyboard.
+- **Talk**: free spoken conversation with corrections, which you get to fix yourself first. Tap a word in a reply to look it up and save it.
+- **Review**: spaced repetition of your words, by voice or keyboard. Smart mode starts with the meaning
+  and moves on to producing the Italian.
 - **Words**: your collection. Each unit can also suggest more words using the local AI.
+
+## How it teaches
+
+- New words are recognised first, then written from memory, with other cards in between.
+- Lessons open with up to two due words and mix in grammar from 1, 3 and 8 units ago.
+- Words enter Review when a lesson is finished, and first come back the next day.
+- Reviewing ahead of time doesn't stretch the schedule. Forgetting a word always resets it.
+
+The rules live in `static/js/plan.js` and `schedule` in `app/store.py`.
 
 ## How it works
 
@@ -32,7 +42,7 @@ Restart the app afterwards.
 ## Tests
 
     uv run pytest
-    node --test tests/text.test.mjs
+    node --test tests/*.test.mjs
     uv run python scripts/check_live.py    # with the app running
 
 ## On your phone

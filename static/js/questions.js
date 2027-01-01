@@ -276,12 +276,53 @@ const types = {
     }, { signal: ctx.signal });
   },
 
+  // Say it from memory: only the English is shown, the Italian comes after the attempt.
+  say(box, dock, q, answer) {
+    let done = false;
+    const result = h('div', { class: 'lesson-speak-phrase' });
+    const finish = (...a) => {
+      if (done) return;
+      done = true;
+      speak(q.it).catch(() => {});
+      answer(...a);
+    };
+    const mic = lessonMicButton({
+      label: 'Tap and say it in Italian',
+      onresult: (heard) => {
+        if (done) return;
+        const match = compareSpeech(q.it, heard.text, heard.words);
+        mic.setDisabled(true);
+        result.replaceChildren(speechResult(match));
+        finish(match.score >= 0.8, q.it, match.extra.length ? `Extra words: ${match.extra.join(' ')}` : '');
+      },
+    });
+    const typeBtn = h('button', {
+      type: 'button',
+      class: 'quiet sm-btn',
+      onclick: () => typed(box, dock, { expected: q.it, answer: finish }),
+    }, 'Type it instead');
+    const skipBtn = h('button', {
+      type: 'button',
+      class: 'quiet sm-btn',
+      onclick: () => finish(false, q.it, 'Revealed — you will see this one again.'),
+    }, "I don't know");
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, 'How do you say this in Italian?'),
+      h('p', { class: 'lesson-phrase' }, q.en),
+      result);
+    dock.replaceChildren(h('div', { class: 'lesson-speak-dock' }, mic,
+      h('div', { class: 'lesson-dock-sub' }, typeBtn, skipBtn)));
+    mic.button.focus();
+  },
+
   write(box, dock, q, answer) {
     box.append(
       h('h2', { class: 'lesson-heading' }, 'Write it in Italian.'),
       h('p', { class: 'lesson-phrase' }, q.en));
     typed(box, dock, {
       expected: q.it,
+      allowHint: !q.cardId, // The answer sets the review date, so it has to come from memory.
       answer: (...a) => { speak(q.it).catch(() => {}); answer(...a); },
     });
   },
@@ -491,6 +532,7 @@ const types = {
 // Runs the cards/questions one by one in a full-screen Busuu-style lesson shell.
 // Supports ungraded teaching cards (`intro`, `tip`) mixed seamlessly with graded questions.
 // Missed graded ones come back once at the end when `retry` is on.
+// Cards marked `old` come from earlier lessons: they are practised, but don't count for the score.
 // Resolves to the share of graded cards answered correctly the first time (or null if exited early).
 export function runQuestions(root, questions, {
   retry = true,
@@ -501,10 +543,11 @@ export function runQuestions(root, questions, {
   emblem = null,
   onBookmark = null,
   onExit = null,
+  onAnswer = null,
 } = {}) {
   return new Promise((resolve) => {
     const isTeaching = (q) => q.type === 'intro' || q.type === 'tip';
-    const gradedTotal = questions.filter((q) => !isTeaching(q)).length;
+    const gradedTotal = questions.filter((q) => !isTeaching(q) && !q.old).length;
     const queue = questions.map((q) => ({ q, first: true }));
     let right = 0;
     let streak = 0;
@@ -550,6 +593,7 @@ export function runQuestions(root, questions, {
 
       const metaBadges = h('div', { class: 'lesson-submeta' },
         title ? h('span', { class: 'lesson-tag' }, title) : null,
+        q.old ? h('span', { class: 'badge accent' }, icon('review'), 'From earlier') : null,
         !first ? h('span', { class: 'badge amber' }, 'Reviewing missed') : null,
         streak >= 2 ? h('span', { class: 'badge green' }, icon('flame'), `${streak} in a row`) : null);
 
@@ -573,11 +617,12 @@ export function runQuestions(root, questions, {
       types[q.type](box, dock, q, (ok, solution, note, extra) => {
         if (ok) {
           streak++;
-          if (first) right++;
+          if (first && !q.old) right++;
         } else {
           streak = 0;
           if (first && retry) queue.push({ q, first: false });
         }
+        onAnswer?.(q, ok);
         topbar.setProgress(position, queue.length);
 
         const go = h('button', {

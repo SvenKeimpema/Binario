@@ -264,6 +264,7 @@ class NewCards(BaseModel):
     words: list[Word] = Field(min_length=1, max_length=50)
     unit: str | None = None
     source: Literal["course", "ai", "chat", "own"] = "own"
+    learned: bool = False
 
 
 class Review(BaseModel):
@@ -367,7 +368,8 @@ def post_settings(body: Settings, user: dict = Depends(require_user)):
 def post_cards(body: NewCards, user: dict = Depends(require_user)):
     return {
         "added": store.add_cards(
-            [w.model_dump() for w in body.words], body.unit, body.source, user_id=user["id"]
+            [w.model_dump() for w in body.words], body.unit, body.source, user_id=user["id"],
+            learned=body.learned,
         )
     }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkTyped, chunkItems, compareSpeech, diffTyped, normalize, numberToItalian, takeSentences } from '../static/js/text.js';
+import { checkTyped, chunkItems, compareSpeech, diffTyped, normalize, numberToItalian, sameSentence, takeSentences } from '../static/js/text.js';
 
 test('numbers are spelled the Italian way', () => {
   const cases = { 0: 'zero', 21: 'ventuno', 28: 'ventotto', 32: 'trentadue', 100: 'cento',
@@ -15,6 +15,11 @@ test('digits from the transcript match spelled-out numbers', () => {
   assert.equal(compareSpeech('Sono le otto e mezza.', 'Sono le 8:30.').score, 1);
   assert.equal(compareSpeech('al terzo piano', 'al 3° piano').score, 1);
   assert.equal(normalize("Ho vent'anni"), normalize('Ho 20 anni'));
+});
+
+test('a repaired sentence must include the article', () => {
+  assert.ok(sameSentence('Il caffè è buono.', 'il caffe è buono'));
+  assert.ok(!sameSentence('Il caffè è buono.', 'caffè è buono'));
 });
 
 test('punctuation, case and apostrophe style do not matter', () => {

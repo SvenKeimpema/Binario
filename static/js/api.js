@@ -42,7 +42,8 @@ export const api = {
   backup: () => json(request('/api/backup')),
   restoreBackup: (backup, mode = 'merge') => json(send('/api/backup/restore', { backup, mode })),
   settings: (values) => json(send('/api/settings', values)),
-  addCards: (words, unit, source) => json(send('/api/cards', { words, unit, source })),
+  // `learned`: just practised in a lesson, so the first review is tomorrow instead of today.
+  addCards: (words, unit, source, learned = false) => json(send('/api/cards', { words, unit, source, learned })),
   updateCard: (id, it, en) => json(request(`/api/cards/${id}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ it, en }),
   })),

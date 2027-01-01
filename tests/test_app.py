@@ -2,6 +2,7 @@ import os
 import re
 import tempfile
 from collections import Counter
+from datetime import date, timedelta
 
 os.environ["ITALIAN_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["PG_1_URL"] = ""
@@ -156,6 +157,22 @@ def test_postgres_dialect_and_pg_url_wiring(tmp_path, monkeypatch):
     pg_store.save_round("a1-01", "words", "set-1", 0.8)
     pg_store.add_cards([{"it": "ciao", "en": "hi"}], "a1-01", "course")
     assert any("GREATEST(" in q and "%s" in q and "?" not in q for q in executed)
+
+
+def test_early_reviews_do_not_stretch_the_schedule(tmp_path):
+    s = Store(tmp_path / "early.db")
+    s.add_cards([{"it": "il pane", "en": "bread"}], "a1-01", "course", learned=True)
+    s.add_cards([{"it": "il vino", "en": "wine"}], "a1-01", "own")
+    today = date.today().isoformat()
+    vino, pane = s.cards()
+    assert vino["due"] == today and pane["due"] == (date.today() + timedelta(days=1)).isoformat()
+
+    for _ in range(3):
+        assert s.review(pane["id"], 3) == {"interval": 0, "due": pane["due"]}
+    assert next(c for c in s.cards() if c["it"] == "il pane")["reps"] == 0
+    # Forgetting always counts, even ahead of time.
+    assert s.review(pane["id"], 0)["due"] == today
+    assert s.review(pane["id"], 2)["interval"] == 1
 
 
 def test_cards_and_reviews():

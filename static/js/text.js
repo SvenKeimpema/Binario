@@ -75,6 +75,9 @@ export function checkTyped(expected, given) {
   return { ok: false, note: distance(want, got) === 1 ? 'Very close: one letter is off.' : '' };
 }
 
+// Did the learner repair the whole sentence? Unlike checkTyped, a missing article still counts as wrong.
+export const sameSentence = (a, b) => stripAccents(normalize(a)) === stripAccents(normalize(b));
+
 // Spoken answers: aligns the transcript with the target and marks every target word.
 export function compareSpeech(target, heard, heardWords = []) {
   const want = tokens(target);

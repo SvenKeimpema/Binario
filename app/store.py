@@ -518,17 +518,20 @@ class Store:
                 result.setdefault(row["unit"], {}).setdefault(row["step"], {})[row["round_key"]] = row["score"]
         return result
 
-    def add_cards(self, words: list[dict], unit: str | None, source: str, user_id: int = 1) -> int:
+    def add_cards(
+        self, words: list[dict], unit: str | None, source: str, user_id: int = 1, learned: bool = False
+    ) -> int:
+        """`learned` words were just practised in a lesson, so their first review waits a day."""
         self._maybe_snapshot()
         sql = self._sql(
             "INSERT INTO cards (user_id, it, en, unit, source, due) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (user_id, it) DO NOTHING"
         )
-        today_iso = date.today().isoformat()
+        due = (date.today() + timedelta(days=int(learned))).isoformat()
         added = 0
         with self.db() as db:
             for w in words:
-                cur = db.execute(sql, (user_id, w["it"], w["en"], unit, source, today_iso))
+                cur = db.execute(sql, (user_id, w["it"], w["en"], unit, source, due))
                 if cur.rowcount and cur.rowcount > 0:
                     added += cur.rowcount
         return added
@@ -590,8 +593,12 @@ class Store:
             ).fetchone()
             if card is None:
                 return None
-            interval, ease, reps = schedule(card["interval"], card["ease"], card["reps"], grade)
-            due = (date.today() + timedelta(days=interval)).isoformat()
+            if grade and card["due"] > date.today().isoformat():
+                # Recalling a word ahead of time says little about memory, so the plan stays as it is.
+                interval, ease, reps, due = card["interval"], card["ease"], card["reps"], card["due"]
+            else:
+                interval, ease, reps = schedule(card["interval"], card["ease"], card["reps"], grade)
+                due = (date.today() + timedelta(days=interval)).isoformat()
             db.execute(
                 self._sql(
                     "UPDATE cards SET interval=?, ease=?, reps=?, due=?, lapses=lapses+? "

@@ -1161,7 +1161,7 @@ form:not(.fields) input[type="text"] { flex: 1 1 14rem; font-size: 1.02rem; }
   padding: .48rem .8rem;
   font-size: .9rem;
 }
-.note { font-size: .86rem; color: var(--muted); text-align: right; max-width: 100%; }
+.note { scroll-margin-bottom: 14rem; font-size: .86rem; color: var(--muted); text-align: right; max-width: 100%; }
 .fine { color: var(--green); font-weight: 700; }
 .correction {
   text-align: left;
@@ -1172,6 +1172,17 @@ form:not(.fields) input[type="text"] { flex: 1 1 14rem; font-size: 1.02rem; }
   padding: .72rem 1rem;
   margin-top: .25rem;
 }
+.self-correct {
+  display: grid;
+  gap: .5rem;
+  text-align: left;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  padding: .72rem 1rem;
+}
+.self-correct p { margin: 0; }
 .correction p { font-weight: 700; margin: 0; font-size: .98rem; }
 .correction ul { margin: .35rem 0 0; padding-left: 1.15rem; font-size: .86rem; }
 .correction s { color: var(--red); }
