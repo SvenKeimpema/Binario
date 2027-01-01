@@ -118,45 +118,138 @@ function drillRoundsOf(unit) {
   ];
 }
 
+function lessonsOf(unit) {
+  const levelPool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.words);
+  const phrasePool = course.units.filter((u) => u.level === unit.level).flatMap((u) => u.phrases);
+  const drillPool = drillDistractors(unit);
+  const savedSet = new Set(state.cards.map((c) => c.it.toLowerCase()));
+  const introCard = (item, heading) => ({
+    type: 'intro',
+    it: item.it,
+    en: item.en,
+    heading,
+    saved: savedSet.has(item.it.toLowerCase()),
+  });
+
+  const chunks = chunkItems(unit.words, 5);
+  const w1 = chunks[0] ?? unit.words.slice(0, 5);
+  const w2 = chunks[1] ?? unit.words.slice(5, 10);
+  const w3 = chunks.slice(2).flat();
+  const p = unit.phrases;
+  const d = unit.drills;
+  const { emblem } = unitScene(unit);
+
+  return [
+    {
+      key: 'learn',
+      title: 'First words',
+      subtitle: `${w1.slice(0, 3).map((w) => w.it).join(', ')} · ~2 min`,
+      emblem,
+      minutes: 2,
+      wordsToAdd: w1,
+      build: () => {
+        const cards = [];
+        if (w1[0]) cards.push(introCard(w1[0], `Welcome to ${unit.title}! 🎉`));
+        if (w1[1]) cards.push(introCard(w1[1], 'New word'));
+        if (w1[0]) cards.push(choiceQuestion(w1[0], levelPool));
+        if (w1[2]) cards.push(introCard(w1[2], 'New word'));
+        if (w1[3]) cards.push(introCard(w1[3], 'New word'));
+        if (w1[1]) cards.push(listenQuestion(w1[1], levelPool));
+        if (w1[4]) cards.push(introCard(w1[4], 'New word'));
+        if (w1[2]) cards.push(choiceItQuestion(w1[2], levelPool));
+        if (w1[3]) cards.push(choiceQuestion(w1[3], levelPool));
+        if (w1[0]) cards.push({ type: 'speak', ...w1[0] });
+        return cards;
+      },
+    },
+    {
+      key: 'words',
+      title: 'More vocabulary',
+      subtitle: `${w2.slice(0, 3).map((w) => w.it).join(', ')} · ~2 min`,
+      emblem: '📚',
+      minutes: 2,
+      wordsToAdd: w2,
+      build: () => {
+        const cards = [];
+        if (w2[0]) cards.push(introCard(w2[0], 'New word'));
+        if (w2[1]) cards.push(introCard(w2[1], 'New word'));
+        if (w2[0]) cards.push(choiceQuestion(w2[0], levelPool));
+        if (w2[2]) cards.push(introCard(w2[2], 'New word'));
+        if (w2[3]) cards.push(introCard(w2[3], 'New word'));
+        if (w2[1]) cards.push(listenQuestion(w2[1], levelPool));
+        if (w2[4]) cards.push(introCard(w2[4], 'New word'));
+        if (w2[2]) cards.push(choiceItQuestion(w2[2], levelPool));
+        if (w2[3]) cards.push({ type: 'write', ...w2[3] });
+        if (w2[0]) cards.push({ type: 'speak', ...w2[0] });
+        return cards;
+      },
+    },
+    {
+      key: 'drills',
+      title: unit.grammar.title,
+      subtitle: 'Grammar tip, key phrases & fill-in-the-blank · ~2 min',
+      emblem: '💡',
+      minutes: 2,
+      wordsToAdd: w3,
+      build: () => {
+        const cards = [
+          { type: 'tip', heading: 'Grammar tip', title: unit.grammar.title, lines: unit.grammar.lines },
+        ];
+        if (p[0]) cards.push(introCard(p[0], 'Key phrase'));
+        if (d[0]) cards.push(clozeChoiceQuestion(d[0], drillPool));
+        if (p[1]) cards.push(introCard(p[1], 'Key phrase'));
+        if (d[1]) cards.push(clozeChoiceQuestion(d[1], drillPool));
+        w3.slice(0, 2).forEach((w) => cards.push(introCard(w, 'New word')));
+        if (d[2]) cards.push(clozeChoiceQuestion(d[2], drillPool));
+        if (p[2]) cards.push(introCard(p[2], 'Key phrase'));
+        if (p[0]) cards.push({ type: 'order', ...p[0] });
+        if (w3[0]) cards.push(choiceItQuestion(w3[0], levelPool));
+        return cards;
+      },
+    },
+    {
+      key: 'speak',
+      title: 'Speak & build',
+      subtitle: 'Pronunciation, sentence building & listening · ~2 min',
+      emblem: '🎙️',
+      minutes: 2,
+      wordsToAdd: w3.slice(2),
+      build: () => {
+        const cards = [];
+        if (p[3]) cards.push(introCard(p[3], 'Key phrase'));
+        if (p[0]) cards.push({ type: 'speak', ...p[0] });
+        if (d[3]) cards.push(clozeChoiceQuestion(d[3], drillPool));
+        if (p[4]) cards.push(introCard(p[4], 'Key phrase'));
+        if (p[1]) cards.push({ type: 'speak', ...p[1] });
+        if (p[2]) cards.push({ type: 'order', ...p[2] });
+        if (d[4]) cards.push({ type: 'cloze', ...d[4] });
+        if (p[5]) cards.push(introCard(p[5], 'Key phrase'));
+        if (p[3]) cards.push({ type: 'speak', ...p[3] });
+        if (p[4]) cards.push(listenQuestion(p[4], phrasePool));
+        return cards;
+      },
+    },
+    {
+      key: 'chat',
+      title: `Talk with ${unit.chat.name}`,
+      subtitle: `${unit.chat.goal} · ${CHAT_TURNS} turns`,
+      emblem: '💬',
+      minutes: 3,
+      wordsToAdd: [],
+      isChat: true,
+    },
+  ];
+}
+
 function nextBiteOf(unit) {
   const step = nextStepOf(unit);
-  if (step === 'learn') {
-    return { step, label: 'Grammar & quick check', meta: '~2 min', href: `#/unit/${unit.id}/learn` };
-  }
-  if (step === 'words') {
-    const sets = wordSetsOf(unit).filter((s) => s.core);
-    const r = roundsOf(unit, 'words');
-    const idx = sets.findIndex((s) => !(s.key in r));
-    const current = sets[idx >= 0 ? idx : 0];
-    return {
-      step,
-      label: `Words · ${current.title} of ${sets.length}`,
-      meta: `${current.words.length} words · ~${current.minutes} min`,
-      href: `#/unit/${unit.id}/words`,
-    };
-  }
-  if (step === 'drills') {
-    const rounds = drillRoundsOf(unit);
-    const r = roundsOf(unit, 'drills');
-    const current = rounds.find((x) => !(x.key in r)) ?? rounds[0];
-    return {
-      step,
-      label: `Practise · ${current.title}`,
-      meta: `3 prompts · ~${current.minutes} min`,
-      href: `#/unit/${unit.id}/drills`,
-    };
-  }
-  if (step === 'speak') {
-    const r = roundsOf(unit, 'speak');
-    const left = unit.phrases.filter((_, i) => !(`p-${i}` in r)).length;
-    return {
-      step,
-      label: `Speak · ${left} ${left === 1 ? 'phrase' : 'phrases'} left`,
-      meta: '~2 min',
-      href: `#/unit/${unit.id}/speak`,
-    };
-  }
-  return { step: 'chat', label: `Talk · ${unit.chat.name}`, meta: `${CHAT_TURNS} turns · ~3 min`, href: `#/unit/${unit.id}/chat` };
+  const lesson = lessonsOf(unit).find((l) => l.key === step) ?? lessonsOf(unit)[0];
+  return {
+    step: lesson.key,
+    label: `${unit.title} · ${lesson.title}`,
+    meta: `~${lesson.minutes} min`,
+    href: `#/unit/${unit.id}/${lesson.key}`,
+  };
 }
 
 // Matches SM-2 schedule in app/store.py so review buttons can preview intervals.
@@ -423,34 +516,50 @@ function pathView() {
         finished ? `${units.length}/${units.length} units completed ✓` : `${doneCount}/${units.length} units completed`),
       activeBite ? h('a', { class: 'path-next-chip', href: activeBite.href }, `Continue: ${activeBite.label}`, icon('arrowRight')) : null));
 
-  // Build open vertical medallion path
-  const nodes = [];
+  // Build chapter-grouped vertical medallion path (1 tap launches straight into cards!)
+  const chapters = [];
   units.forEach((u, idx) => {
-    const stepCount = STEP_KEYS.filter((s) => s in done(u)).length;
-    const isDone = finished || complete(u);
-    const isActive = !isDone && u === activeUnit;
-    const uPct = isDone ? 100 : Math.round((stepCount / STEP_KEYS.length) * 100);
-    const globalIdx = course.units.indexOf(u);
-    const bite = isActive ? nextBiteOf(u) : null;
+    const unitDone = finished || complete(u);
+    const unitLessons = lessonsOf(u);
+    const stepCount = finished ? unitLessons.length : unitLessons.filter((l) => l.key in done(u)).length;
+    const isActiveUnit = !unitDone && u === activeUnit;
+    const nextKey = nextStepOf(u);
 
-    nodes.push(medallionNode({
-      href: `#/unit/${u.id}/${nextStepOf(u)}`,
-      emblem: UNIT_EMBLEMS[globalIdx % UNIT_EMBLEMS.length],
-      tone: idx,
-      pct: isActive && uPct === 0 ? 18 : uPct,
-      isDone,
-      isActive,
-      isFeatured: false,
-      pill: isActive && bite ? `Up next · ${bite.meta}` : null,
-      pillTone: 'blue',
-      title: u.title,
-      subtitle: stepCount > 0 && !isDone ? `${u.subtitle} · ${stepCount}/5 steps` : u.subtitle,
-      actionIcon: isDone ? 'check' : 'playCircle',
-    }));
+    const nodes = unitLessons.map((lesson, lIdx) => {
+      const isDone = finished || (lesson.key in done(u));
+      const isActive = isActiveUnit && lesson.key === nextKey;
+      return medallionNode({
+        href: `#/unit/${u.id}/${lesson.key}`,
+        emblem: lesson.emblem,
+        tone: idx + lIdx,
+        pct: isDone ? 100 : isActive ? 22 : 0,
+        isDone,
+        isActive,
+        isFeatured: Boolean(lesson.isChat),
+        pill: isActive ? `Up next · ~${lesson.minutes} min` : (lesson.isChat ? 'Role-play' : null),
+        pillTone: isActive ? 'blue' : '',
+        title: lesson.title,
+        subtitle: lesson.subtitle,
+        actionIcon: isDone ? 'check' : 'playCircle',
+      });
+    });
 
-    // Insert featured Speaking Practice card after the 3rd unit (just like the reference)
+    const chapterCard = h('section', { class: `chapter-section anim-in ${isActiveUnit ? 'active' : ''}`.trim() },
+      h('div', { class: 'chapter-head' },
+        h('div', {},
+          h('p', { class: 'chapter-kicker' }, `Chapter ${idx + 1}`),
+          h('h2', { class: 'chapter-title', lang: 'it' }, u.title),
+          h('p', { class: 'chapter-sub' }, u.subtitle)),
+        h('span', { class: `badge ${unitDone ? 'green' : isActiveUnit ? 'accent' : ''}` },
+          unitDone ? icon('check') : null,
+          `${stepCount}/${unitLessons.length}`)),
+      h('ol', { class: 'lesson-path' }, nodes));
+
+    chapters.push(chapterCard);
+
+    // Insert featured Speaking Practice card after the 3rd chapter
     if (idx === 2) {
-      nodes.push(medallionNode({
+      chapters.push(h('ol', { class: 'lesson-path anim-in' }, medallionNode({
         href: '#/talk',
         emblem: '🎙️',
         tone: 3,
@@ -462,12 +571,12 @@ function pathView() {
         title: 'Speaking Italian',
         subtitle: 'Free conversation with Giulia · live corrections',
         actionIcon: 'chevronRight',
-      }));
+      })));
     }
   });
 
   // Level Skip Test at the bottom of the level
-  nodes.push(medallionNode({
+  chapters.push(h('ol', { class: 'lesson-path anim-in' }, medallionNode({
     href: `#/exam/${selectedLevel}`,
     emblem: '🏆',
     tone: 4,
@@ -479,9 +588,9 @@ function pathView() {
     title: `${levelTitle.split(' ').pop()} Skip Test`,
     subtitle: '20 questions · 80% to pass and unlock next level',
     actionIcon: finished ? 'check' : 'chevronRight',
-  }));
+  })));
 
-  const pathList = h('ol', { class: 'lesson-path anim-in' }, nodes);
+  const pathList = h('div', { class: 'chapter-list' }, chapters);
 
   const savedBackup = !recoveryDismissed && progressWeight(state) === 0 ? readLocalBackup() : null;
   const recoveryBanner = savedBackup
@@ -512,19 +621,132 @@ function pathView() {
   view.replaceChildren(...[recoveryBanner, header, pathList].filter(Boolean));
 }
 
-// --- Unit ---
+// --- Direct Lesson Launcher (1 tap from Path -> instant Busuu cards, zero tabs!) ---
 
-function unitView(id, step = 'learn') {
+function nextLessonTarget(unit, stepKey) {
+  const stepIdx = STEP_KEYS.indexOf(stepKey);
+  if (stepIdx >= 0 && stepIdx < STEP_KEYS.length - 1) {
+    const nextKey = STEP_KEYS[stepIdx + 1];
+    const nextLesson = lessonsOf(unit).find((l) => l.key === nextKey);
+    return {
+      href: `#/unit/${unit.id}/${nextKey}`,
+      label: `Next: ${nextLesson?.title ?? STEPS[nextKey]}`,
+    };
+  }
+  const unitIdx = course.units.indexOf(unit);
+  const nextU = course.units[unitIdx + 1];
+  if (nextU) {
+    return {
+      href: `#/unit/${nextU.id}/learn`,
+      label: `Next chapter: ${nextU.title}`,
+    };
+  }
+  return null;
+}
+
+function showLessonComplete(unit, lesson, score) {
+  setLessonMode(true);
+  const pct = Math.round(score * 100);
+  const next = nextLessonTarget(unit, lesson.key);
+
+  const topbar = lessonTopbar({
+    value: 1,
+    max: 1,
+    onExit: () => { setLessonMode(false); location.hash = '#/'; },
+  });
+
+  const primaryCta = next
+    ? h('a', { class: 'lesson-cta good', href: next.href }, next.label, icon('arrowRight'))
+    : h('a', { class: 'lesson-cta good', href: '#/' }, 'Back to path');
+
+  const screen = h('div', { class: 'lesson-screen' },
+    topbar,
+    h('div', { class: 'lesson-body lesson-complete-body anim-in' },
+      h('div', { class: 'lesson-complete-medal', 'aria-hidden': 'true' }, score >= PASS ? '🎉' : '💪'),
+      h('span', { class: `badge ${score >= PASS ? 'green' : 'amber'}` },
+        score >= PASS ? 'Lesson complete' : 'Good practice'),
+      h('h2', { class: 'lesson-complete-title' }, `${pct}% right on the first try`),
+      h('p', { class: 'lesson-complete-sub' }, `${unit.title} · ${lesson.title}`),
+      h('p', { class: 'hint' }, score >= PASS
+        ? 'Great work! Your new words are now in your Review deck.'
+        : 'Nice effort — another quick pass will lock these in.')),
+    h('div', { class: 'lesson-dock' },
+      primaryCta,
+      h('div', { class: 'lesson-dock-sub' },
+        h('button', { type: 'button', class: 'quiet sm-btn', onclick: () => route() }, icon('refresh'), 'Practice again'),
+        h('a', { class: 'quiet sm-btn', href: '#/' }, 'Back to path'))));
+
+  view.replaceChildren(screen);
+  primaryCta.focus();
+}
+
+function unitView(id, step = null) {
   const unit = course.units.find((u) => u.id === id);
-  if (!unit || !(step in STEPS)) { location.hash = '#/'; return; }
-  const body = h('div', { class: 'step' });
-  const steps = h('nav', { class: 'steps', 'aria-label': 'Steps in this unit' }, Object.entries(STEPS).map(([key, name]) =>
-    h('a', { href: `#/unit/${id}/${key}`, 'aria-current': key === step ? 'step' : null },
-      key in done(unit) ? icon('check') : null, name)));
-  view.replaceChildren(
-    h('p', { class: 'unit-crumb' }, h('a', { href: '#/' }, '← Path'), h('span', {}, `${LEVELS[unit.level][0]} · Unit ${unit.id.slice(-2)}`)),
-    h('h1', { lang: 'it' }, unit.title), h('p', { class: 'lead' }, unit.subtitle), steps, body);
-  ({ learn: learnStep, words: wordsStep, drills: drillsStep, speak: speakStep, chat: chatStep })[step](body, unit);
+  if (!unit) { location.hash = '#/'; return; }
+  const targetStep = step && step in STEPS ? step : nextStepOf(unit);
+  const lesson = lessonsOf(unit).find((l) => l.key === targetStep) ?? lessonsOf(unit)[0];
+  const { signal } = page;
+
+  // Role-play chat launches directly with no extra click wall!
+  if (lesson.isChat) {
+    const idx = course.units.indexOf(unit);
+    const next = course.units[idx + 1];
+    const body = h('div', { class: 'step' });
+    view.replaceChildren(
+      h('p', { class: 'unit-crumb' },
+        h('a', { href: '#/' }, '← Path'),
+        h('span', {}, `${unit.title} · Talk with ${unit.chat.name}`)),
+      body);
+    conversation(body, {
+      unit: unit.id,
+      level: unit.level,
+      ...unit.chat,
+      targetTurns: CHAT_TURNS,
+      vocab: [...unit.phrases, ...unit.words],
+      nextHref: next ? `#/unit/${next.id}/learn` : '#/',
+      nextLabel: next ? `Next chapter: ${next.title}` : 'Back to path',
+    }, {
+      signal,
+      onturn: guard(async (turns) => {
+        if (turns !== CHAT_TURNS) return;
+        await saveStep(unit.id, 'chat', 1);
+        toast('Chapter complete! Keep chatting, or click Finish for your summary.');
+      }),
+    });
+    return;
+  }
+
+  // Card lesson launches IMMEDIATELY into the full-screen Busuu player!
+  guard(async () => {
+    if (lesson.wordsToAdd?.length) {
+      api.addCards(lesson.wordsToAdd, unit.id, 'course').then(() => refresh()).catch(() => {});
+    }
+    const cards = lesson.build();
+    const { sceneKey, emblem } = unitScene(unit);
+    const score = await runQuestions(view, cards, {
+      signal,
+      grammar: unit.grammar,
+      title: `${unit.title} · ${lesson.title}`,
+      sceneKey: sceneKey * 5 + STEP_KEYS.indexOf(lesson.key),
+      emblem: lesson.emblem || emblem,
+      onBookmark: async (item, wasSaved) => {
+        if (wasSaved) {
+          toast('Already saved in your Words deck.');
+          return true;
+        }
+        await api.addCards([{ it: item.it, en: item.en }], unit.id, 'course');
+        await refresh();
+        toast(`Saved "${item.it}" to your Words.`);
+        return true;
+      },
+      onExit: () => { location.hash = '#/'; },
+    });
+    if (score === null || signal.aborted) return;
+    await saveStep(unit.id, lesson.key, score);
+    if (!signal.aborted) {
+      showLessonComplete(unit, lesson, score);
+    }
+  })();
 }
 
 function finished(body, unit, step, score, { title = null, nextAction = null, againAction = null } = {}) {

@@ -2162,6 +2162,112 @@ body[data-lesson="true"] .lesson-topbar {
   overflow-y: auto;
 }
 
+/* --- Chapter-Grouped Path (Busuu Chapters -> Direct Lesson Medallions) --- */
+
+.chapter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.chapter-section {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.chapter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .9rem 1.1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+}
+.chapter-section.active .chapter-head {
+  background: linear-gradient(135deg, var(--blue-soft) 0%, var(--surface) 85%);
+  border-color: color-mix(in srgb, var(--blue) 32%, var(--rule));
+}
+.chapter-kicker {
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--blue);
+  margin: 0 0 .15rem;
+}
+.chapter-title {
+  font-size: 1.22rem;
+  margin: 0 0 .12rem;
+}
+.chapter-sub {
+  font-size: .88rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+/* --- In-Flow Grammar Tip Card & Lesson Complete Screen --- */
+
+.lesson-tip-card {
+  background: var(--surface);
+  border: 1.5px solid color-mix(in srgb, var(--blue) 22%, var(--rule));
+  border-radius: 1.05rem;
+  padding: 1.25rem 1.3rem;
+  box-shadow: 0 6px 20px rgba(18, 36, 68, .08);
+}
+.lesson-tip-head {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .75rem;
+}
+.lesson-tip-head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.lesson-tip-ic {
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--blue);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.lesson-tip-foot {
+  margin: .65rem 0 0;
+  font-size: .82rem;
+}
+
+.lesson-complete-body {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: .55rem;
+}
+.lesson-complete-medal {
+  width: 5.2rem;
+  height: 5.2rem;
+  border-radius: 50%;
+  background: var(--green-soft);
+  display: grid;
+  place-items: center;
+  font-size: 2.4rem;
+  margin-bottom: .35rem;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--green) 20%, transparent);
+}
+.lesson-complete-title {
+  font-size: clamp(1.45rem, 4.5vw, 1.85rem);
+  margin: .15rem 0 0;
+}
+.lesson-complete-sub {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--blue);
+  margin: 0 0 .25rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }

@@ -1,6 +1,7 @@
 import { speak, stopSpeaking } from './audio.js';
 import { checkTyped, compareSpeech, shuffle, tokens } from './text.js';
 import {
+  grammarBlocks,
   h,
   icon,
   lessonMicButton,
@@ -103,6 +104,63 @@ function typed(box, dock, { expected, solution = expected, answer, label = 'Your
 }
 
 const types = {
+  intro(box, dock, q, advance, ctx) {
+    const card = mediaCard({
+      text: q.it,
+      sceneKey: ctx.sceneKey,
+      emblem: ctx.emblem,
+      saved: Boolean(q.saved),
+      signal: ctx.signal,
+      autoPlay: true,
+      onBookmark: ctx.onBookmark ? (wasSaved) => ctx.onBookmark(q, wasSaved) : null,
+    });
+
+    const go = h('button', {
+      type: 'button',
+      class: 'lesson-cta',
+      onclick: () => advance(),
+    }, q.cta || 'Continue');
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, q.heading || 'New word'),
+      card,
+      h('div', { class: 'lesson-intro-copy' },
+        h('p', { class: 'lesson-intro-it', lang: 'it' }, q.it),
+        h('p', { class: 'lesson-intro-en' }, q.en)));
+    dock.replaceChildren(go);
+    go.focus();
+
+    window.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); advance(); }
+      else if (e.key.toLowerCase() === 'r') card.play();
+    }, { signal: ctx.signal });
+  },
+
+  tip(box, dock, q, advance, ctx) {
+    const go = h('button', {
+      type: 'button',
+      class: 'lesson-cta',
+      onclick: () => advance(),
+    }, q.cta || 'Got it, continue');
+
+    box.append(
+      h('h2', { class: 'lesson-heading' }, q.heading || 'Grammar tip'),
+      h('section', { class: 'lesson-tip-card' },
+        h('div', { class: 'lesson-tip-head' },
+          h('span', { class: 'lesson-tip-ic' }, icon('bulb')),
+          h('h3', {}, q.title)),
+        h('div', { class: 'prose' }, grammarBlocks(q.lines, { playable: true })),
+        h('p', { class: 'hint lesson-tip-foot' }, 'Tap any Italian example to hear it')));
+    dock.replaceChildren(go);
+    go.focus();
+
+    window.addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); advance(); }
+    }, { signal: ctx.signal });
+  },
+
   choice(box, dock, q, answer, ctx) {
     let done = false;
     const card = mediaCard({
@@ -430,9 +488,10 @@ const types = {
   },
 };
 
-// Runs the questions one by one in a full-screen Busuu-style lesson shell.
-// Missed ones come back once at the end when `retry` is on.
-// Resolves to the share answered correctly the first time (or null if exited early).
+// Runs the cards/questions one by one in a full-screen Busuu-style lesson shell.
+// Supports ungraded teaching cards (`intro`, `tip`) mixed seamlessly with graded questions.
+// Missed graded ones come back once at the end when `retry` is on.
+// Resolves to the share of graded cards answered correctly the first time (or null if exited early).
 export function runQuestions(root, questions, {
   retry = true,
   signal,
@@ -440,9 +499,12 @@ export function runQuestions(root, questions, {
   title = null,
   sceneKey = 0,
   emblem = null,
+  onBookmark = null,
   onExit = null,
 } = {}) {
   return new Promise((resolve) => {
+    const isTeaching = (q) => q.type === 'intro' || q.type === 'tip';
+    const gradedTotal = questions.filter((q) => !isTeaching(q)).length;
     const queue = questions.map((q) => ({ q, first: true }));
     let right = 0;
     let streak = 0;
@@ -464,17 +526,18 @@ export function runQuestions(root, questions, {
       if (signal?.aborted) return;
       if (position === queue.length) {
         setLessonMode(false);
-        resolve(right / questions.length);
+        resolve(gradedTotal > 0 ? right / gradedTotal : 1);
         return;
       }
       const { q, first } = queue[position++];
+      const teaching = isTeaching(q);
 
       const menuItems = [
         grammar ? { icon: 'book', label: `Grammar: ${grammar.title}`, onclick: () => openGrammarSheet(grammar) } : null,
       ];
 
       const topbar = lessonTopbar({
-        value: position - 1,
+        value: teaching ? position : position - 1,
         max: queue.length,
         signal: qAbort.signal,
         menuItems,
@@ -499,6 +562,13 @@ export function runQuestions(root, questions, {
         dock);
 
       root.replaceChildren(screen);
+
+      const ctx = { signal: qAbort.signal, sceneKey: sceneKey + position - 1, emblem, onBookmark };
+
+      if (teaching) {
+        types[q.type](box, dock, q, next, ctx);
+        return;
+      }
 
       types[q.type](box, dock, q, (ok, solution, note, extra) => {
         if (ok) {
@@ -534,7 +604,7 @@ export function runQuestions(root, questions, {
             next();
           }
         }, { signal: qAbort.signal });
-      }, { signal: qAbort.signal, sceneKey, emblem });
+      }, ctx);
     };
 
     next();
