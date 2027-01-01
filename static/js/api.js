@@ -1,3 +1,9 @@
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn;
+}
+
 async function request(path, options = {}) {
   let response;
   try {
@@ -8,6 +14,9 @@ async function request(path, options = {}) {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    if (response.status === 401 && !path.startsWith('/api/auth/') && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     throw new Error(typeof body.detail === 'string' ? body.detail : 'Something went wrong. Try again.');
   }
   return response;
@@ -19,6 +28,11 @@ const send = (path, body, options = {}) => request(path, {
 const json = async (promise) => (await promise).json();
 
 export const api = {
+  me: () => json(request('/api/auth/me')),
+  register: (username, password, display_name) => json(send('/api/auth/register', { username, password, display_name })),
+  login: (username, password) => json(send('/api/auth/login', { username, password })),
+  logout: () => json(send('/api/auth/logout', {})),
+  changePassword: (current_password, new_password) => json(send('/api/auth/password', { current_password, new_password })),
   course: () => json(request('/api/course')),
   state: () => json(request('/api/state')),
   health: () => json(request('/api/health')),

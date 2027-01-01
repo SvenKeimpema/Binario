@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, setUnauthorizedHandler } from './api.js';
 import { releaseMicrophone, speak, stopSpeaking } from './audio.js';
 import { conversation } from './chat.js';
 import { choiceItQuestion, choiceQuestion, listenQuestion, runQuestions } from './questions.js';
@@ -25,6 +25,8 @@ const CHAT_TURNS = 5;
 const view = document.getElementById('view');
 let course;
 let state;
+let currentUser = null;
+let authMeta = { has_users: true, has_legacy_data: false };
 let page = new AbortController();
 
 const today = () => new Date().toLocaleDateString('sv'); // yyyy-mm-dd in local time
@@ -168,9 +170,27 @@ function initShell() {
   });
 }
 
-const BACKUP_KEY = 'binario-auto-backup';
+const backupStorageKey = () => (currentUser ? `binario-auto-backup:${currentUser.id}` : 'binario-auto-backup');
+const exportStorageKey = () => (currentUser ? `binario-last-export:${currentUser.id}` : 'binario-last-export');
 let lastMirrorWeight = -1;
 let recoveryDismissed = false;
+
+function syncUserChrome() {
+  document.body.dataset.auth = currentUser ? 'in' : 'out';
+  const pill = document.getElementById('user-pill');
+  const avatar = document.getElementById('user-avatar');
+  const name = document.getElementById('user-name');
+  if (pill && avatar && name) {
+    if (currentUser) {
+      const label = currentUser.display_name || currentUser.username;
+      avatar.textContent = label.trim().charAt(0).toUpperCase() || '?';
+      name.textContent = label;
+      pill.hidden = false;
+    } else {
+      pill.hidden = true;
+    }
+  }
+}
 
 function progressWeight(s) {
   const steps = Object.values(s.progress ?? {}).reduce((n, u) => n + Object.keys(u).length, 0);
@@ -183,7 +203,7 @@ function progressWeight(s) {
 
 function readLocalBackup() {
   try {
-    const raw = localStorage.getItem(BACKUP_KEY);
+    const raw = localStorage.getItem(backupStorageKey());
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (data?.version !== 1) return null;
@@ -195,16 +215,20 @@ function readLocalBackup() {
 }
 
 function mirrorToBrowser() {
+  if (!currentUser || !state) return;
   const weight = progressWeight(state);
   if (weight === 0 || weight === lastMirrorWeight) return;
   lastMirrorWeight = weight;
+  const key = backupStorageKey();
   api.backup().then((snap) => {
-    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(snap)); } catch { /* quota */ }
+    try { localStorage.setItem(key, JSON.stringify(snap)); } catch { /* quota */ }
   }).catch(() => {});
 }
 
 async function refresh() {
   state = await api.state();
+  if (state.user) currentUser = state.user;
+  syncUserChrome();
   const due = dueCards().length;
   for (const id of ['due', 'top-due']) {
     const badge = document.getElementById(id);
@@ -1442,8 +1466,39 @@ function settingsView() {
   });
 
   const localBackup = readLocalBackup();
-  const lastExport = localStorage.getItem('binario-last-export');
+  const lastExport = localStorage.getItem(exportStorageKey());
   const totalSteps = Object.values(state.progress).reduce((n, u) => n + Object.keys(u).length, 0);
+
+  const curPw = h('input', { id: 'cur-pw', type: 'password', autocomplete: 'current-password', required: true });
+  const newPw = h('input', { id: 'new-pw', type: 'password', autocomplete: 'new-password', minlength: 6, required: true });
+  const displayName = currentUser?.display_name || currentUser?.username || 'Learner';
+  const accountPanel = h('section', { class: 'panel fields' },
+    h('h2', {}, 'Account'),
+    h('div', { class: 'account-summary' },
+      h('div', { class: 'account-identity' },
+        h('span', { class: 'user-avatar', 'aria-hidden': 'true' }, displayName.trim().charAt(0).toUpperCase() || '?'),
+        h('div', {},
+          h('strong', {}, displayName),
+          h('small', {}, `@${currentUser?.username ?? ''}`))),
+      h('button', {
+        type: 'button',
+        class: 'quiet sm-btn',
+        onclick: guard(async () => { await signOut(); }),
+      }, 'Sign out')),
+    h('details', { class: 'backup-details' },
+      h('summary', {}, 'Change password'),
+      h('form', {
+        class: 'fields',
+        onsubmit: guard(async (e) => {
+          e.preventDefault();
+          await api.changePassword(curPw.value, newPw.value);
+          e.target.reset();
+          toast('Password updated.');
+        }),
+      },
+      h('label', { for: 'cur-pw' }, 'Current password'), curPw,
+      h('label', { for: 'new-pw' }, 'New password (at least 6 characters)'), newPw,
+      h('button', { type: 'submit', class: 'primary sm-btn' }, 'Update password'))));
 
   const isPg = state.storage === 'postgres';
   const backupPanel = h('section', { class: 'panel fields' },
@@ -1461,7 +1516,7 @@ function settingsView() {
         class: 'button primary',
         href: '/api/backup?download=1',
         download: '',
-        onclick: () => { localStorage.setItem('binario-last-export', today()); },
+        onclick: () => { localStorage.setItem(exportStorageKey(), today()); },
       }, icon('download'), 'Download backup (.json)'),
       h('button', {
         type: 'button',
@@ -1491,6 +1546,7 @@ function settingsView() {
 
   view.replaceChildren(
     h('h1', {}, 'Settings'),
+    accountPanel,
     backupPanel,
     h('section', { class: 'panel fields' },
       h('h2', {}, 'Voice & AI'),
@@ -1526,10 +1582,143 @@ function settingsView() {
   })();
 }
 
+// --- Auth ---
+
+function authView(initialMode) {
+  page.abort();
+  page = new AbortController();
+  stopSpeaking();
+  releaseMicrophone();
+  view.dataset.page = 'auth';
+
+  let mode = initialMode ?? (authMeta.has_users ? 'login' : 'register');
+  const errorBox = h('p', { class: 'auth-error', role: 'alert', hidden: true });
+  const tabs = h('div', { class: 'auth-tabs', role: 'tablist' });
+  const formWrap = h('div', {});
+
+  const draw = () => {
+    errorBox.hidden = true;
+    tabs.replaceChildren(
+      h('button', {
+        type: 'button',
+        'aria-pressed': String(mode === 'login'),
+        onclick: () => { mode = 'login'; draw(); },
+      }, 'Sign in'),
+      h('button', {
+        type: 'button',
+        'aria-pressed': String(mode === 'register'),
+        onclick: () => { mode = 'register'; draw(); },
+      }, 'Create account'),
+    );
+
+    const username = h('input', {
+      id: 'auth-user',
+      type: 'text',
+      autocomplete: 'username',
+      placeholder: 'e.g. sven',
+      required: true,
+      minlength: mode === 'register' ? 2 : 1,
+      maxlength: 32,
+    });
+    const displayName = h('input', {
+      id: 'auth-name',
+      type: 'text',
+      autocomplete: 'name',
+      placeholder: 'Optional (defaults to username)',
+      maxlength: 40,
+    });
+    const password = h('input', {
+      id: 'auth-pass',
+      type: 'password',
+      autocomplete: mode === 'register' ? 'new-password' : 'current-password',
+      required: true,
+      minlength: mode === 'register' ? 6 : 1,
+      maxlength: 128,
+    });
+    const submitBtn = h('button', { type: 'submit', class: 'primary' },
+      mode === 'register' ? 'Create account & start' : 'Sign in');
+
+    const form = h('form', {
+      class: 'fields',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        errorBox.hidden = true;
+        submitBtn.disabled = true;
+        try {
+          const res = mode === 'register'
+            ? await api.register(username.value.trim(), password.value, displayName.value.trim() || null)
+            : await api.login(username.value.trim(), password.value);
+          currentUser = res.user;
+          authMeta = { has_users: true, has_legacy_data: false };
+          selectedLevel = null;
+          lastMirrorWeight = -1;
+          recoveryDismissed = false;
+          await refresh();
+          syncUserChrome();
+          if (!location.hash || location.hash === '#/') location.hash = '#/';
+          route();
+          updateStatus();
+        } catch (error) {
+          errorBox.textContent = error.message;
+          errorBox.hidden = false;
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    },
+    h('label', { for: 'auth-user' }, 'Username'), username,
+    mode === 'register' ? h('label', { for: 'auth-name' }, 'Display name') : null,
+    mode === 'register' ? displayName : null,
+    h('label', { for: 'auth-pass' }, mode === 'register' ? 'Password (at least 6 characters)' : 'Password'), password,
+    errorBox,
+    submitBtn);
+
+    formWrap.replaceChildren(form);
+    username.focus();
+  };
+
+  const legacyCallout = authMeta.has_legacy_data
+    ? h('p', { class: 'auth-callout' },
+      'Existing progress was found on this server and will be linked to the first account you create.')
+    : null;
+
+  view.replaceChildren(
+    h('div', { class: 'auth-shell anim-in' },
+      h('div', { class: 'auth-hero' },
+        h('h1', {}, 'Welcome to Binario'),
+        h('p', { class: 'lead' }, 'Sign in or create an account to save your Italian progress, vocabulary cards, and streaks.')),
+      legacyCallout,
+      h('section', { class: 'panel' }, tabs, formWrap)));
+  draw();
+}
+
+async function signOut(notifyServer = true) {
+  if (notifyServer) {
+    try { await api.logout(); } catch { /* ignore */ }
+  }
+  currentUser = null;
+  state = null;
+  selectedLevel = null;
+  lastMirrorWeight = -1;
+  recoveryDismissed = false;
+  try {
+    const me = await api.me();
+    authMeta = { has_users: me.has_users, has_legacy_data: me.has_legacy_data };
+  } catch { /* ignore */ }
+  syncUserChrome();
+  const bar = document.getElementById('status');
+  if (bar) bar.hidden = true;
+  authView('login');
+}
+
 // --- Shell ---
 
 async function updateStatus() {
   const bar = document.getElementById('status');
+  if (!currentUser || !state) {
+    if (bar) bar.hidden = true;
+    return;
+  }
   try {
     const health = await api.health();
     const problem = health.speech_error
@@ -1547,6 +1736,10 @@ async function updateStatus() {
 }
 
 function route() {
+  if (!currentUser || !state) {
+    authView();
+    return;
+  }
   page.abort();
   page = new AbortController();
   stopSpeaking();
@@ -1564,9 +1757,22 @@ function route() {
 }
 
 initShell();
+setUnauthorizedHandler(() => {
+  if (currentUser) signOut(false);
+});
 guard(async () => {
-  [course] = await Promise.all([api.course(), refresh()]);
+  let me;
+  [course, me] = await Promise.all([api.course(), api.me()]);
+  authMeta = { has_users: me.has_users, has_legacy_data: me.has_legacy_data };
+  currentUser = me.user;
   window.addEventListener('hashchange', route);
-  route();
-  updateStatus();
+  if (currentUser) {
+    await refresh();
+    syncUserChrome();
+    route();
+    updateStatus();
+  } else {
+    syncUserChrome();
+    authView(me.has_users ? 'login' : 'register');
+  }
 })();

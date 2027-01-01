@@ -19,6 +19,21 @@ from app.tutor import tidy_feedback
 client = TestClient(app, base_url="http://localhost")
 
 
+def _new_client(username: str, password: str = "secret123", display_name: str | None = None) -> TestClient:
+    c = TestClient(app, base_url="http://localhost")
+    res = c.post(
+        "/api/auth/register",
+        json={"username": username, "password": password, "display_name": display_name},
+    )
+    assert res.status_code == 200, res.text
+    return c
+
+
+# Register a default signed-in user for the shared API test client.
+_reg = client.post("/api/auth/register", json={"username": "tester", "password": "password123"})
+assert _reg.status_code == 200
+
+
 def test_every_level_has_ten_complete_units():
     assert Counter(u["level"] for u in course.units()) == dict.fromkeys(course.LEVELS, 10)
     for unit in course.units():
@@ -192,6 +207,7 @@ def test_feedback_rules_and_noise():
     for fine in ("La mia famiglia", "I miei fratelli", "Il mio fratello maggiore", "Vado in Italia"):
         assert tidy(fine)["has_errors"] is False
     assert tidy("i miei", True, [{"wrong": "I", "right": "i", "why": ""}])["has_errors"] is False
+    assert tidy("Ciao, come stai?", True, [{"wrong": "ciao come stai", "right": "Ciao, come stai?", "why": ""}])["has_errors"] is False
 
 
 def test_phone_address_needs_the_key():
@@ -203,12 +219,125 @@ def test_phone_address_needs_the_key():
         assert remote.get("/api/state").status_code == 401
         assert remote.get("/?key=wrong").status_code == 401
         assert remote.get(f"/?key={phone.key}").status_code == 200  # redirected, cookie set
+        # Phone cookie passes the LAN gate; /api/course is public, /api/state still requires user login.
+        assert remote.get("/api/course").status_code == 200
+        assert remote.get("/api/state").status_code == 401
+        assert remote.post("/api/auth/login", json={"username": "tester", "password": "password123"}).status_code == 200
         assert remote.get("/api/state").status_code == 200
         assert remote.get("/api/phone").json() == {"url": None}
         assert remote.get("/api/phone.svg").status_code == 404
         assert phone.key in client.get("/api/phone").json()["url"]
     finally:
         phone.ip = None
+
+
+def test_auth_lifecycle_and_password_change():
+    anon = TestClient(app, base_url="http://localhost")
+    assert anon.get("/api/state").status_code == 401
+    assert anon.get("/api/auth/me").json()["user"] is None
+
+    # Invalid username and short password are rejected.
+    assert anon.post("/api/auth/register", json={"username": "a", "password": "password123"}).status_code == 422
+    assert anon.post("/api/auth/register", json={"username": "bad name!", "password": "password123"}).status_code == 422
+    assert anon.post("/api/auth/register", json={"username": "marco", "password": "123"}).status_code == 422
+
+    # Register, then duplicate username (even different case) fails with 409.
+    r = anon.post("/api/auth/register", json={"username": "Marco", "password": "password123", "display_name": "Marco R."})
+    assert r.status_code == 200
+    assert r.json()["user"]["username"] == "marco"
+    assert r.json()["user"]["display_name"] == "Marco R."
+    assert anon.get("/api/auth/me").json()["user"]["username"] == "marco"
+
+    other = TestClient(app, base_url="http://localhost")
+    assert other.post("/api/auth/register", json={"username": "marco", "password": "password456"}).status_code == 409
+
+    # Password change requires current password and invalidates other sessions.
+    assert other.post("/api/auth/login", json={"username": "marco", "password": "wrong"}).status_code == 401
+    assert other.post("/api/auth/login", json={"username": "marco", "password": "password123"}).status_code == 200
+    assert anon.post("/api/auth/password", json={"current_password": "wrong", "new_password": "newpassword1"}).status_code == 400
+    assert anon.post("/api/auth/password", json={"current_password": "password123", "new_password": "newpassword1"}).status_code == 200
+    assert other.get("/api/state").status_code == 401  # other session revoked
+    assert anon.get("/api/state").status_code == 200   # current session kept
+
+    # Logout clears session.
+    assert anon.post("/api/auth/logout").status_code == 200
+    assert anon.get("/api/state").status_code == 401
+    assert anon.post("/api/auth/login", json={"username": "marco", "password": "newpassword1"}).status_code == 200
+
+
+def test_multi_user_isolation():
+    alice = _new_client("alice", "alicepass")
+    bob = _new_client("bob", "bobpass")
+
+    # Independent progress, rounds, settings, and same Italian word in both accounts.
+    assert alice.post("/api/progress", json={"unit": "a1-01", "step": "learn", "score": 1.0}).status_code == 200
+    assert alice.post("/api/progress/round", json={"unit": "a1-01", "step": "words", "round_key": "set-1", "score": 0.9}).status_code == 200
+    assert alice.post("/api/settings", json={"voice": "im_nicola", "speed": 1.1}).status_code == 200
+    assert alice.post("/api/cards", json={"words": [{"it": "il libro", "en": "book"}]}).json() == {"added": 1}
+
+    assert bob.post("/api/cards", json={"words": [{"it": "il libro", "en": "the book"}]}).json() == {"added": 1}
+
+    alice_state = alice.get("/api/state").json()
+    bob_state = bob.get("/api/state").json()
+    assert alice_state["progress"] == {"a1-01": {"learn": 1.0}}
+    assert bob_state["progress"] == {}
+    assert alice_state["settings"]["voice"] == "im_nicola"
+    assert bob_state["settings"]["voice"] == "if_sara"
+    assert len(alice_state["cards"]) == 1 and len(bob_state["cards"]) == 1
+
+    # Bob cannot update, review, or delete Alice's card.
+    alice_card_id = alice_state["cards"][0]["id"]
+    assert bob.patch(f"/api/cards/{alice_card_id}", json={"it": "hacked", "en": "nope"}).status_code == 404
+    assert bob.post(f"/api/cards/{alice_card_id}/review", json={"grade": 2}).status_code == 404
+    bob.delete(f"/api/cards/{alice_card_id}")
+    assert len(alice.get("/api/state").json()["cards"]) == 1
+
+    # Bob replacing his backup does not affect Alice.
+    assert bob.post(
+        "/api/backup/restore",
+        json={"mode": "replace", "backup": {"version": 1, "progress": [], "rounds": [], "cards": [], "activity": []}},
+    ).status_code == 200
+    assert bob.get("/api/state").json()["cards"] == []
+    assert len(alice.get("/api/state").json()["cards"]) == 1
+
+
+def test_legacy_single_user_db_migrates_to_first_user(tmp_path):
+    import sqlite3
+
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.execute("CREATE TABLE progress (unit TEXT, step TEXT, score REAL, updated TEXT, PRIMARY KEY (unit, step))")
+        conn.execute("CREATE TABLE rounds (unit TEXT, step TEXT, round_key TEXT, score REAL, updated TEXT, PRIMARY KEY (unit, step, round_key))")
+        conn.execute(
+            "CREATE TABLE cards (id INTEGER PRIMARY KEY, it TEXT UNIQUE, en TEXT, unit TEXT, source TEXT, "
+            "due TEXT, interval INTEGER DEFAULT 0, ease REAL DEFAULT 2.5, reps INTEGER DEFAULT 0, lapses INTEGER DEFAULT 0)"
+        )
+        conn.execute("CREATE TABLE activity (day TEXT, kind TEXT, n INTEGER, PRIMARY KEY (day, kind))")
+        conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO progress VALUES ('a1-01', 'learn', 1.0, '2026-01-01')")
+        conn.execute("INSERT INTO rounds VALUES ('a1-01', 'words', 'set-1', 0.8, '2026-01-01')")
+        conn.execute("INSERT INTO cards (it, en, unit, source, due) VALUES ('ciao', 'hello', 'a1-01', 'course', '2026-01-01')")
+        conn.execute("INSERT INTO activity VALUES ('2026-01-01', 'steps', 3)")
+        conn.execute("INSERT INTO settings VALUES ('voice', '\"im_nicola\"')")
+    conn.close()
+
+    migrated = Store(db_path)
+    assert migrated.has_users() is False
+    assert migrated.has_legacy_data() is True
+
+    first = migrated.create_user("sven", "svenpass")
+    assert migrated.has_users() is True
+    assert migrated.has_legacy_data() is False
+    assert migrated.progress(first["id"]) == {"a1-01": {"learn": 1.0}}
+    assert migrated.rounds(first["id"]) == {"a1-01": {"words": {"set-1": 0.8}}}
+    assert [c["it"] for c in migrated.cards(first["id"])] == ["ciao"]
+    assert migrated.settings(first["id"])["voice"] == "im_nicola"
+
+    second = migrated.create_user("giulia", "giuliapass")
+    assert migrated.progress(second["id"]) == {}
+    assert migrated.cards(second["id"]) == []
+    assert migrated.settings(second["id"])["voice"] == "if_sara"
 
 
 def test_worker_bridge_auth_and_forwarding(monkeypatch):

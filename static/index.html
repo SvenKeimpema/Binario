@@ -17,16 +17,20 @@
         <span class="brand-name">Binario</span>
       </a>
       <div class="topbar-stats">
-        <a class="stat-pill" href="#/" id="streak-pill" title="Daily practice streak">
+        <a class="stat-pill auth-only" href="#/" id="streak-pill" title="Daily practice streak">
           <span class="stat-icon flame" aria-hidden="true"></span>
           <span id="streak-count">0</span>
         </a>
-        <a class="icon-badge-btn" href="#/review" id="top-review-btn" title="Spaced repetition review" aria-label="Review">
+        <a class="icon-badge-btn auth-only" href="#/review" id="top-review-btn" title="Spaced repetition review" aria-label="Review">
           <span class="btn-ic" id="top-review-ic" aria-hidden="true"></span>
           <span id="top-due" class="dot-badge" hidden></span>
         </a>
-        <a class="icon-badge-btn" href="#/talk" id="top-talk-btn" title="Talk with Giulia" aria-label="Free talk">
+        <a class="icon-badge-btn auth-only" href="#/talk" id="top-talk-btn" title="Talk with Giulia" aria-label="Free talk">
           <span class="btn-ic" id="top-talk-ic" aria-hidden="true"></span>
+        </a>
+        <a class="user-pill auth-only" href="#/settings" id="user-pill" title="Account & Settings" hidden>
+          <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
+          <span id="user-name"></span>
         </a>
         <button id="theme-toggle" type="button" class="icon-badge-btn" aria-label="Switch color theme" title="Switch color theme"></button>
       </div>

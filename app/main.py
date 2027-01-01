@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -17,7 +17,14 @@ from . import course, tutor
 from .bridge import WorkerError, bridge
 from .phone import COOKIE, Phone
 from .speech import VOICES, speech
-from .store import DuplicateCardError, Store
+from .store import (
+    DEFAULT_SETTINGS,
+    SESSION_DAYS,
+    DuplicateCardError,
+    DuplicateUserError,
+    InvalidUsernameError,
+    Store,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("ITALIAN_HOST", "127.0.0.1")
@@ -27,6 +34,7 @@ ALLOWED_HOSTS = {
     for h in os.environ.get("ITALIAN_ALLOWED_HOSTS", "").split(",")
     if h.strip()
 }
+SESSION_COOKIE = "binario_session"
 MAX_AUDIO = 20 * 1024 * 1024
 store = Store(
     Path(os.environ.get("ITALIAN_DB", ROOT / "data" / "progress.db")),
@@ -41,6 +49,42 @@ Text = Field(min_length=1, max_length=2000)
 
 def _worker_token() -> str:
     return os.environ.get("ITALIAN_WORKER_TOKEN", "").strip()
+
+
+def _is_secure_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_request(request),
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE,
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_request(request),
+    )
+
+
+def optional_user(request: Request) -> dict | None:
+    return store.get_user_by_session(request.cookies.get(SESSION_COOKIE))
+
+
+def require_user(request: Request) -> dict:
+    user = optional_user(request)
+    if user is None:
+        raise HTTPException(401, "Please sign in.")
+    return user
 
 
 async def warm_up() -> None:
@@ -60,7 +104,7 @@ async def warm_up() -> None:
         speech_error = f"Speech models could not be loaded: {error}"
         print(speech_error)
     try:
-        async for _ in tutor.chat(store.settings()["model"], [{"role": "user", "content": "Ciao"}]):
+        async for _ in tutor.chat(DEFAULT_SETTINGS["model"], [{"role": "user", "content": "Ciao"}]):
             pass
     except tutor.TutorError as error:
         print(error)
@@ -129,6 +173,72 @@ async def worker_ws(ws: WebSocket):
         pass
 
 
+# --- auth ---
+
+
+class RegisterBody(BaseModel):
+    username: str = Field(min_length=2, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str | None = Field(None, max_length=40)
+
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordChangeBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+@app.get("/api/auth/me")
+def get_me(user: dict | None = Depends(optional_user)):
+    return {
+        "user": user,
+        "has_users": store.has_users(),
+        "has_legacy_data": store.has_legacy_data(),
+    }
+
+
+@app.post("/api/auth/register")
+def post_register(body: RegisterBody, request: Request, response: Response):
+    try:
+        user = store.create_user(body.username, body.password, body.display_name)
+    except InvalidUsernameError as error:
+        raise HTTPException(422, str(error)) from error
+    except DuplicateUserError as error:
+        raise HTTPException(409, str(error)) from error
+    token = store.create_session(user["id"])
+    _set_session_cookie(response, request, token)
+    return {"user": user}
+
+
+@app.post("/api/auth/login")
+def post_login(body: LoginBody, request: Request, response: Response):
+    user = store.authenticate(body.username, body.password)
+    if user is None:
+        raise HTTPException(401, "Wrong username or password.")
+    token = store.create_session(user["id"])
+    _set_session_cookie(response, request, token)
+    return {"user": user}
+
+
+@app.post("/api/auth/logout")
+def post_logout(request: Request, response: Response):
+    store.delete_session(request.cookies.get(SESSION_COOKIE))
+    _clear_session_cookie(response, request)
+    return {"ok": True}
+
+
+@app.post("/api/auth/password")
+def post_password(body: PasswordChangeBody, request: Request, user: dict = Depends(require_user)):
+    if not store.update_password(user["id"], body.current_password, body.new_password):
+        raise HTTPException(400, "Current password is incorrect.")
+    store.delete_other_sessions(user["id"], keep_token=request.cookies.get(SESSION_COOKIE))
+    return {"ok": True}
+
+
 # --- course and progress ---
 
 
@@ -178,20 +288,22 @@ def get_course():
 
 
 @app.get("/api/state")
-def get_state():
+def get_state(user: dict = Depends(require_user)):
+    uid = user["id"]
     return {
-        "progress": store.progress(),
-        "rounds": store.rounds(),
-        "cards": store.cards(),
-        "activity": store.activity(),
-        "settings": store.settings(),
+        "user": user,
+        "progress": store.progress(uid),
+        "rounds": store.rounds(uid),
+        "cards": store.cards(uid),
+        "activity": store.activity(uid),
+        "settings": store.settings(uid),
         "storage": "postgres" if store.is_pg else "sqlite",
     }
 
 
 @app.get("/api/health")
-async def health():
-    model = store.settings()["model"]
+async def health(user: dict | None = Depends(optional_user)):
+    model = store.settings(user["id"])["model"] if user else DEFAULT_SETTINGS["model"]
     if _worker_token():
         if not bridge.connected:
             return {
@@ -226,54 +338,58 @@ async def health():
 
 
 @app.post("/api/progress")
-def post_progress(body: Progress):
+def post_progress(body: Progress, user: dict = Depends(require_user)):
     exam = body.unit.removeprefix("exam-") in course.LEVELS and body.step == "exam"
     if not exam and course.unit(body.unit) is None:
         raise HTTPException(404, "Unknown unit")
-    store.save_progress(body.unit, body.step, body.score)
+    store.save_progress(body.unit, body.step, body.score, user_id=user["id"])
     return {"ok": True}
 
 
 @app.post("/api/progress/round")
-def post_round_progress(body: RoundProgress):
+def post_round_progress(body: RoundProgress, user: dict = Depends(require_user)):
     if course.unit(body.unit) is None:
         raise HTTPException(404, "Unknown unit")
-    store.save_round(body.unit, body.step, body.round_key, body.score)
+    store.save_round(body.unit, body.step, body.round_key, body.score, user_id=user["id"])
     return {"ok": True}
 
 
 @app.post("/api/settings")
-def post_settings(body: Settings):
+def post_settings(body: Settings, user: dict = Depends(require_user)):
     values = body.model_dump(exclude_none=True)
     if values.get("voice", "if_sara") not in VOICES:
         raise HTTPException(422, "Unknown voice")
-    store.save_settings(values)
-    return store.settings()
+    store.save_settings(values, user_id=user["id"])
+    return store.settings(user["id"])
 
 
 @app.post("/api/cards")
-def post_cards(body: NewCards):
-    return {"added": store.add_cards([w.model_dump() for w in body.words], body.unit, body.source)}
+def post_cards(body: NewCards, user: dict = Depends(require_user)):
+    return {
+        "added": store.add_cards(
+            [w.model_dump() for w in body.words], body.unit, body.source, user_id=user["id"]
+        )
+    }
 
 
 @app.post("/api/cards/{card_id}/review")
-def post_review(card_id: int, body: Review):
-    result = store.review(card_id, body.grade)
+def post_review(card_id: int, body: Review, user: dict = Depends(require_user)):
+    result = store.review(card_id, body.grade, user_id=user["id"])
     if result is None:
         raise HTTPException(404, "Unknown card")
     return result
 
 
 @app.delete("/api/cards/{card_id}")
-def delete_card(card_id: int):
-    store.delete_card(card_id)
+def delete_card(card_id: int, user: dict = Depends(require_user)):
+    store.delete_card(card_id, user_id=user["id"])
     return {"ok": True}
 
 
 @app.patch("/api/cards/{card_id}")
-def patch_card(card_id: int, body: Word):
+def patch_card(card_id: int, body: Word, user: dict = Depends(require_user)):
     try:
-        updated = store.update_card(card_id, body.it.strip(), body.en.strip())
+        updated = store.update_card(card_id, body.it.strip(), body.en.strip(), user_id=user["id"])
     except DuplicateCardError as error:
         raise HTTPException(409, "That Italian word is already in your collection.") from error
     if updated is None:
@@ -282,22 +398,24 @@ def patch_card(card_id: int, body: Word):
 
 
 @app.get("/api/backup")
-def get_backup(download: bool = False):
-    data = store.export_backup()
+def get_backup(download: bool = False, user: dict = Depends(require_user)):
+    data = store.export_backup(user["id"])
     headers = {}
     if download:
         day = data["exported_at"][:10]
-        headers["Content-Disposition"] = f'attachment; filename="binario-backup-{day}.json"'
+        headers["Content-Disposition"] = (
+            f'attachment; filename="binario-backup-{user["username"]}-{day}.json"'
+        )
     return JSONResponse(data, headers=headers)
 
 
 @app.post("/api/backup/restore")
-def post_backup_restore(body: BackupRestore):
+def post_backup_restore(body: BackupRestore, user: dict = Depends(require_user)):
     data = body.backup
     if data.get("version") != 1 or not isinstance(data.get("cards", []), list) or not isinstance(data.get("progress", []), list):
         raise HTTPException(422, "That file is not a valid Binario backup.")
     try:
-        restored = store.restore_backup(data, mode=body.mode)
+        restored = store.restore_backup(data, mode=body.mode, user_id=user["id"])
     except (KeyError, TypeError, ValueError) as error:
         raise HTTPException(422, f"Backup file has invalid entries: {error}") from error
     return {"ok": True, "restored": restored}
@@ -324,7 +442,7 @@ def get_phone_qr(request: Request):
 
 
 @app.post("/api/stt")
-async def stt(request: Request):
+async def stt(request: Request, user: dict = Depends(require_user)):
     audio = bytearray()
     async for chunk in request.stream():
         audio += chunk
@@ -341,7 +459,7 @@ async def stt(request: Request):
             print(f"Transcription failed: {error!r}")
             raise HTTPException(500, "The recording could not be read. Try again.") from error
     if result["text"]:
-        store.log("spoken")
+        store.log("spoken", user_id=user["id"])
     return result
 
 
@@ -351,8 +469,8 @@ class Speak(BaseModel):
 
 
 @app.post("/api/tts")
-async def tts(body: Speak):
-    settings = store.settings()
+async def tts(body: Speak, user: dict = Depends(require_user)):
+    settings = store.settings(user["id"])
     speed = max(settings["speed"] * (0.75 if body.slow else 1), 0.5)
     if _worker_token():
         data = await bridge.call("tts", {"text": body.text, "voice": settings["voice"], "speed": speed})
@@ -391,7 +509,7 @@ class UnitRef(BaseModel):
 
 
 @app.post("/api/chat")
-async def post_chat(body: Chat):
+async def post_chat(body: Chat, user: dict = Depends(require_user)):
     unit = course.unit(body.unit) if body.unit else None
     if unit:
         role = unit["chat"]["role"]
@@ -399,7 +517,7 @@ async def post_chat(body: Chat):
         about = f" The learner wants to talk about: {body.topic}." if body.topic else ""
         role = f"You are Giulia, a friendly and curious Italian from Bologna, chatting freely.{about}"
     messages = tutor.chat_messages(role, body.level, [m.model_dump() for m in body.history])
-    model = store.settings()["model"]
+    model = store.settings(user["id"])["model"]
     stream = (
         bridge.stream("chat", {"model": model, "messages": messages})
         if _worker_token()
@@ -417,34 +535,34 @@ async def post_chat(body: Chat):
 
 
 @app.post("/api/feedback")
-async def post_feedback(body: Said):
-    model = store.settings()["model"]
+async def post_feedback(body: Said, user: dict = Depends(require_user)):
+    model = store.settings(user["id"])["model"]
     if _worker_token():
         return await bridge.call("feedback", {"model": model, "text": body.text, "context": body.context})
     return await tutor.feedback(model, body.text, body.context)
 
 
 @app.post("/api/lookup")
-async def post_lookup(body: Said):
-    model = store.settings()["model"]
+async def post_lookup(body: Said, user: dict = Depends(require_user)):
+    model = store.settings(user["id"])["model"]
     if _worker_token():
         return await bridge.call("lookup", {"model": model, "text": body.text, "context": body.context})
     return await tutor.lookup(model, body.text, body.context)
 
 
 @app.post("/api/translate")
-async def post_translate(body: Said):
-    model = store.settings()["model"]
+async def post_translate(body: Said, user: dict = Depends(require_user)):
+    model = store.settings(user["id"])["model"]
     if _worker_token():
         return await bridge.call("translate", {"model": model, "text": body.text})
     return {"en": await tutor.translate(model, body.text)}
 
 
 @app.post("/api/hint")
-async def post_hint(body: Chat):
+async def post_hint(body: Chat, user: dict = Depends(require_user)):
     unit = course.unit(body.unit) if body.unit else None
     goal = unit["chat"]["goal"] if unit else (body.topic or "Chat freely in Italian")
-    model = store.settings()["model"]
+    model = store.settings(user["id"])["model"]
     history = [m.model_dump() for m in body.history]
     if _worker_token():
         return await bridge.call("hint", {"model": model, "level": body.level, "goal": goal, "history": history})
@@ -453,14 +571,14 @@ async def post_hint(body: Chat):
 
 
 @app.post("/api/more-words")
-async def post_more_words(body: UnitRef):
+async def post_more_words(body: UnitRef, user: dict = Depends(require_user)):
     unit = course.unit(body.unit)
     if unit is None:
         raise HTTPException(404, "Unknown unit")
     known = [w["it"] for w in unit["words"]]
-    known += [c["it"] for c in store.cards() if c["unit"] == body.unit]
+    known += [c["it"] for c in store.cards(user["id"]) if c["unit"] == body.unit]
     taught = {w["it"].lower() for u in course.units() for w in u["words"]}
-    model = store.settings()["model"]
+    model = store.settings(user["id"])["model"]
     if _worker_token():
         return await bridge.call(
             "more_words", {"model": model, "unit": unit, "known": known, "taught": sorted(taught)}
