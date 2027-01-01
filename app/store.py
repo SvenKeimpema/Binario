@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-DEFAULT_SETTINGS = {"model": "gemma4:e4b", "voice": "if_sara", "speed": 0.9, "level": "a1"}
+DEFAULT_SETTINGS = {"model": "gemma4:e4b", "voice": "if_sara", "speed": 0.9, "level": "a1", "lang": "en"}
 
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
 SESSION_DAYS = 30
@@ -583,6 +583,12 @@ class Store:
             if error.__class__.__name__ == "UniqueViolation":
                 raise DuplicateCardError("Duplicate card") from error
             raise
+
+    def set_meanings(self, meanings: dict[int, str], user_id: int = 1) -> None:
+        sql = self._sql("UPDATE cards SET en = ? WHERE id = ? AND user_id = ?")
+        with self.db() as db:
+            for card_id, en in meanings.items():
+                db.execute(sql, (en, card_id, user_id))
 
     def review(self, card_id: int, grade: int, user_id: int = 1) -> dict | None:
         self._maybe_snapshot()

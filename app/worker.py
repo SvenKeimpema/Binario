@@ -74,6 +74,7 @@ async def _handle(ws, send_lock: asyncio.Lock, msg: dict[str, Any]) -> None:
     req_id = msg.get("id")
     op = msg.get("op")
     payload = msg.get("payload") or {}
+    lang = payload.get("lang", "en")
 
     async def reply(body: dict[str, Any]) -> None:
         async with send_lock:
@@ -115,22 +116,30 @@ async def _handle(ws, send_lock: asyncio.Lock, msg: dict[str, Any]) -> None:
                 await reply({"id": req_id, "type": "chunk", "data": piece})
             await reply({"id": req_id, "type": "done"})
         elif op == "feedback":
-            data = await tutor.feedback(payload["model"], payload["text"], payload.get("context", ""))
+            data = await tutor.feedback(
+                payload["model"], payload["text"], payload.get("context", ""), lang
+            )
             await reply({"id": req_id, "type": "result", "data": data})
         elif op == "lookup":
-            data = await tutor.lookup(payload["model"], payload["text"], payload.get("context", ""))
+            data = await tutor.lookup(
+                payload["model"], payload["text"], payload.get("context", ""), lang
+            )
             await reply({"id": req_id, "type": "result", "data": data})
         elif op == "translate":
-            en = await tutor.translate(payload["model"], payload["text"])
+            en = await tutor.translate(payload["model"], payload["text"], lang)
             await reply({"id": req_id, "type": "result", "data": {"en": en}})
         elif op == "hint":
             hints = await tutor.reply_hints(
-                payload["model"], payload["level"], payload.get("goal", ""), payload.get("history", [])
+                payload["model"],
+                payload["level"],
+                payload.get("goal", ""),
+                payload.get("history", []),
+                lang,
             )
             await reply({"id": req_id, "type": "result", "data": {"hints": hints}})
         elif op == "more_words":
             words = await tutor.more_words(
-                payload["model"], payload["unit"], payload["known"], set(payload["taught"])
+                payload["model"], payload["unit"], payload["known"], set(payload["taught"]), lang
             )
             await reply({"id": req_id, "type": "result", "data": {"words": words}})
         else:

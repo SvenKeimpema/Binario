@@ -39,6 +39,10 @@ Internet is needed only for the first install (`scripts/download_models.py`).
 Edit `content/*.txt`: `italian = english` for words and phrases, `[answer]` for the gap in a drill.
 Restart the app afterwards.
 
+Learners choose English or Dutch meanings when they make an account, and can switch in Settings.
+The Dutch is in `content/nl/*.txt`, as `italian = dutch` with the Italian exactly as in `content/*.txt`;
+a line without a translation is shown in English. Dutch wrong answers are in `static/js/similar-nl.js`.
+
 ## Tests
 
     uv run pytest

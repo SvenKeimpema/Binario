@@ -44,6 +44,7 @@ phone = Phone(store.path.parent)
 speech_error: str | None = None
 
 Level = Literal["a1", "a2", "b1", "b2"]
+Lang = Literal["en", "nl"]  # the keys of course.LANGUAGES
 Text = Field(min_length=1, max_length=2000)
 
 
@@ -85,6 +86,12 @@ def require_user(request: Request) -> dict:
     if user is None:
         raise HTTPException(401, "Please sign in.")
     return user
+
+
+def translate_cards(user_id: int) -> None:
+    """Brings saved course words in line with the language the learner chose."""
+    lang = store.settings(user_id)["lang"]
+    store.set_meanings(course.translated_cards(store.cards(user_id), lang), user_id=user_id)
 
 
 async def warm_up() -> None:
@@ -180,6 +187,7 @@ class RegisterBody(BaseModel):
     username: str = Field(min_length=2, max_length=32)
     password: str = Field(min_length=6, max_length=128)
     display_name: str | None = Field(None, max_length=40)
+    lang: Lang = "en"
 
 
 class LoginBody(BaseModel):
@@ -209,6 +217,8 @@ def post_register(body: RegisterBody, request: Request, response: Response):
         raise HTTPException(422, str(error)) from error
     except DuplicateUserError as error:
         raise HTTPException(409, str(error)) from error
+    store.save_settings({"lang": body.lang}, user_id=user["id"])
+    translate_cards(user["id"])  # The first account takes over cards from before there were accounts.
     token = store.create_session(user["id"])
     _set_session_cookie(response, request, token)
     return {"user": user}
@@ -276,6 +286,7 @@ class Settings(BaseModel):
     voice: str | None = None
     speed: float | None = Field(None, ge=0.6, le=1.2)
     level: Level | None = None
+    lang: Lang | None = None
 
 
 class BackupRestore(BaseModel):
@@ -284,8 +295,8 @@ class BackupRestore(BaseModel):
 
 
 @app.get("/api/course")
-def get_course():
-    return {"units": course.units(), "voices": VOICES}
+def get_course(lang: Lang = "en"):
+    return {"units": course.units(lang), "voices": VOICES}
 
 
 @app.get("/api/state")
@@ -361,6 +372,8 @@ def post_settings(body: Settings, user: dict = Depends(require_user)):
     if values.get("voice", "if_sara") not in VOICES:
         raise HTTPException(422, "Unknown voice")
     store.save_settings(values, user_id=user["id"])
+    if "lang" in values:
+        translate_cards(user["id"])
     return store.settings(user["id"])
 
 
@@ -416,10 +429,14 @@ def post_backup_restore(body: BackupRestore, user: dict = Depends(require_user))
     data = body.backup
     if data.get("version") != 1 or not isinstance(data.get("cards", []), list) or not isinstance(data.get("progress", []), list):
         raise HTTPException(422, "That file is not a valid Binario backup.")
+    settings = data.get("settings")
+    if isinstance(settings, dict) and settings.get("lang", "en") not in course.LANGUAGES:
+        raise HTTPException(422, "Backup file has an unknown language.")
     try:
         restored = store.restore_backup(data, mode=body.mode, user_id=user["id"])
     except (KeyError, TypeError, ValueError) as error:
         raise HTTPException(422, f"Backup file has invalid entries: {error}") from error
+    translate_cards(user["id"])
     return {"ok": True, "restored": restored}
 
 
@@ -510,6 +527,11 @@ class UnitRef(BaseModel):
     unit: str
 
 
+def _ai_settings(user: dict) -> tuple[str, str]:
+    settings = store.settings(user["id"])
+    return settings["model"], settings["lang"]
+
+
 @app.post("/api/chat")
 async def post_chat(body: Chat, user: dict = Depends(require_user)):
     unit = course.unit(body.unit) if body.unit else None
@@ -538,37 +560,44 @@ async def post_chat(body: Chat, user: dict = Depends(require_user)):
 
 @app.post("/api/feedback")
 async def post_feedback(body: Said, user: dict = Depends(require_user)):
-    model = store.settings(user["id"])["model"]
+    model, lang = _ai_settings(user)
     if _worker_token():
-        return await bridge.call("feedback", {"model": model, "text": body.text, "context": body.context})
-    return await tutor.feedback(model, body.text, body.context)
+        return await bridge.call(
+            "feedback", {"model": model, "text": body.text, "context": body.context, "lang": lang}
+        )
+    return await tutor.feedback(model, body.text, body.context, lang)
 
 
 @app.post("/api/lookup")
 async def post_lookup(body: Said, user: dict = Depends(require_user)):
-    model = store.settings(user["id"])["model"]
+    model, lang = _ai_settings(user)
     if _worker_token():
-        return await bridge.call("lookup", {"model": model, "text": body.text, "context": body.context})
-    return await tutor.lookup(model, body.text, body.context)
+        return await bridge.call(
+            "lookup", {"model": model, "text": body.text, "context": body.context, "lang": lang}
+        )
+    return await tutor.lookup(model, body.text, body.context, lang)
 
 
 @app.post("/api/translate")
 async def post_translate(body: Said, user: dict = Depends(require_user)):
-    model = store.settings(user["id"])["model"]
+    model, lang = _ai_settings(user)
     if _worker_token():
-        return await bridge.call("translate", {"model": model, "text": body.text})
-    return {"en": await tutor.translate(model, body.text)}
+        return await bridge.call("translate", {"model": model, "text": body.text, "lang": lang})
+    return {"en": await tutor.translate(model, body.text, lang)}
 
 
 @app.post("/api/hint")
 async def post_hint(body: Chat, user: dict = Depends(require_user)):
     unit = course.unit(body.unit) if body.unit else None
     goal = unit["chat"]["goal"] if unit else (body.topic or "Chat freely in Italian")
-    model = store.settings(user["id"])["model"]
+    model, lang = _ai_settings(user)
     history = [m.model_dump() for m in body.history]
     if _worker_token():
-        return await bridge.call("hint", {"model": model, "level": body.level, "goal": goal, "history": history})
-    hints = await tutor.reply_hints(model, body.level, goal, history)
+        return await bridge.call(
+            "hint",
+            {"model": model, "level": body.level, "goal": goal, "history": history, "lang": lang},
+        )
+    hints = await tutor.reply_hints(model, body.level, goal, history, lang)
     return {"hints": hints}
 
 
@@ -580,12 +609,13 @@ async def post_more_words(body: UnitRef, user: dict = Depends(require_user)):
     known = [w["it"] for w in unit["words"]]
     known += [c["it"] for c in store.cards(user["id"]) if c["unit"] == body.unit]
     taught = {w["it"].lower() for u in course.units() for w in u["words"]}
-    model = store.settings(user["id"])["model"]
+    model, lang = _ai_settings(user)
     if _worker_token():
         return await bridge.call(
-            "more_words", {"model": model, "unit": unit, "known": known, "taught": sorted(taught)}
+            "more_words",
+            {"model": model, "unit": unit, "known": known, "taught": sorted(taught), "lang": lang},
         )
-    return {"words": await tutor.more_words(model, unit, known, taught)}
+    return {"words": await tutor.more_words(model, unit, known, taught, lang)}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")

@@ -29,11 +29,11 @@ const json = async (promise) => (await promise).json();
 
 export const api = {
   me: () => json(request('/api/auth/me')),
-  register: (username, password, display_name) => json(send('/api/auth/register', { username, password, display_name })),
+  register: (username, password, display_name, lang) => json(send('/api/auth/register', { username, password, display_name, lang })),
   login: (username, password) => json(send('/api/auth/login', { username, password })),
   logout: () => json(send('/api/auth/logout', {})),
   changePassword: (current_password, new_password) => json(send('/api/auth/password', { current_password, new_password })),
-  course: () => json(request('/api/course')),
+  course: (lang) => json(request(`/api/course?lang=${lang}`)),
   state: () => json(request('/api/state')),
   health: () => json(request('/api/health')),
   phone: () => json(request('/api/phone')),

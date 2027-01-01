@@ -3,6 +3,7 @@ import { releaseMicrophone, speak, stopSpeaking } from './audio.js';
 import { conversation } from './chat.js';
 import { choiceItQuestion, choiceQuestion, clozeChoiceQuestion, listenQuestion, runQuestions } from './questions.js';
 import { oldDrills, pickReviews, reviewStyle, spread, warmUpCards, wordSteps } from './plan.js';
+import { setMeaningLanguage } from './similar.js';
 import { checkTyped, chunkItems, compareSpeech, shuffle } from './text.js';
 import {
   grammarBlocks,
@@ -27,6 +28,10 @@ const LEVELS = {
   b1: ['Intermediate B1', 'Independent: stories, opinions, work'],
   b2: ['Upper Intermediate B2', 'Fluent: argue, speculate and handle nuance'],
 };
+// What the Italian is translated into. In course items and cards, `en` is the meaning in this language.
+const LANGUAGES = { en: 'English', nl: 'Nederlands (Dutch)' };
+const languageOptions = (chosen) => Object.entries(LANGUAGES).map(([k, name]) =>
+  h('option', { value: k, selected: k === chosen }, name));
 const UNIT_EMBLEMS = [
   '👋', '☕', '🎂', '🏡', '⏰', '🍝', '🛋️', '🗺️', '🎸', '🛒',
   '🚆', '☀️', '🎬', '🧳', '🩺', '🎉', '📱', '🥗', '🏖️', '💼',
@@ -40,6 +45,7 @@ const CHAT_TURNS = 5;
 
 const view = document.getElementById('view');
 let course;
+let courseLang = null;
 let state;
 let currentUser = null;
 let authMeta = { has_users: true, has_legacy_data: false };
@@ -359,7 +365,14 @@ function mirrorToBrowser() {
 }
 
 async function refresh() {
-  state = await api.state();
+  const fresh = await api.state();
+  const { lang } = fresh.settings;
+  if (lang !== courseLang) {
+    course = await api.course(lang);
+    courseLang = lang;
+    setMeaningLanguage(lang);
+  }
+  state = fresh;
   if (state.user) currentUser = state.user;
   syncUserChrome();
   const due = dueCards().length;
@@ -1568,7 +1581,7 @@ function reviewView() {
       }
 
       const frontPrompt = style === 'flip-it' ? card.it : card.en;
-      const frontLang = style === 'flip-it' ? 'it' : 'en';
+      const frontLang = style === 'flip-it' ? 'it' : state.settings.lang;
       const frontKind = style === 'flip-it' ? 'What does this mean?' : 'Say or recall in Italian';
 
       view.replaceChildren(
@@ -1593,11 +1606,12 @@ function reviewView() {
     return;
   }
 
+  const to = state.settings.lang.toUpperCase();
   const modes = [
     ['smart', 'Smart (recommended)'],
-    ['flip-it', 'Flashcards (IT → EN)'],
-    ['flip-en', 'Flashcards (EN → IT)'],
-    ['type', 'Type & Speak (EN → IT)'],
+    ['flip-it', `Flashcards (IT → ${to})`],
+    ['flip-en', `Flashcards (${to} → IT)`],
+    ['type', `Type & Speak (${to} → IT)`],
   ];
   const sizes = [
     [5, 'Quick (5)'],
@@ -1651,11 +1665,13 @@ function reviewView() {
 // --- Words ---
 
 function wordsView() {
+  const dutch = state.settings.lang === 'nl';
+  const language = dutch ? 'Dutch' : 'English';
   let filter = 'all';
-  const search = h('input', { type: 'search', placeholder: 'Search Italian or English…', 'aria-label': 'Search your words' });
+  const search = h('input', { type: 'search', placeholder: `Search Italian or ${language}…`, 'aria-label': 'Search your words' });
   const list = h('ul', { class: 'pairs' });
   const it = h('input', { id: 'it', type: 'text', lang: 'it', required: true, maxlength: 200, autocomplete: 'off', placeholder: 'e.g. la finestra' });
-  const en = h('input', { id: 'en', type: 'text', required: true, maxlength: 200, autocomplete: 'off', placeholder: 'e.g. window' });
+  const en = h('input', { id: 'en', type: 'text', required: true, maxlength: 200, autocomplete: 'off', placeholder: dutch ? 'e.g. raam' : 'e.g. window' });
   const pills = h('div', { class: 'pills' });
 
   const masteryOf = (c) => {
@@ -1751,7 +1767,7 @@ function wordsView() {
           draw();
           it.focus();
         }),
-      }, h('label', { for: 'it' }, 'Italian'), it, h('label', { for: 'en' }, 'English'), en, h('button', { type: 'submit', class: 'primary' }, 'Add word'))),
+      }, h('label', { for: 'it' }, 'Italian'), it, h('label', { for: 'en' }, language), en, h('button', { type: 'submit', class: 'primary' }, 'Add word'))),
     h('section', { class: 'panel' },
       h('div', { class: 'between' }, pills),
       search,
@@ -1956,6 +1972,19 @@ function settingsView() {
     accountPanel,
     backupPanel,
     h('section', { class: 'panel fields' },
+      h('h2', {}, 'Language'),
+      h('label', { for: 'lang' }, 'Show meanings and answers in'),
+      h('select', {
+        id: 'lang',
+        onchange: guard(async (event) => {
+          await api.settings({ lang: event.target.value });
+          lastMirrorWeight = -1; // The saved words were translated, so the browser copy is out of date.
+          await refresh();
+          toast(`Meanings are now in ${event.target.selectedOptions[0].textContent}.`);
+        }),
+      }, languageOptions(settings.lang)),
+      h('p', { class: 'hint' }, 'Your saved course words change along. Words you wrote yourself stay as they are.')),
+    h('section', { class: 'panel fields' },
       h('h2', {}, 'Voice & AI'),
       h('label', { for: 'voice' }, 'Italian voice'),
       h('div', { class: 'row' },
@@ -2042,6 +2071,8 @@ function authView(initialMode) {
       minlength: mode === 'register' ? 6 : 1,
       maxlength: 128,
     });
+    const lang = h('select', { id: 'auth-lang' },
+      languageOptions(navigator.language?.toLowerCase().startsWith('nl') ? 'nl' : 'en'));
     const submitBtn = h('button', { type: 'submit', class: 'primary' },
       mode === 'register' ? 'Create account & start' : 'Sign in');
 
@@ -2053,7 +2084,7 @@ function authView(initialMode) {
         submitBtn.disabled = true;
         try {
           const res = mode === 'register'
-            ? await api.register(username.value.trim(), password.value, displayName.value.trim() || null)
+            ? await api.register(username.value.trim(), password.value, displayName.value.trim() || null, lang.value)
             : await api.login(username.value.trim(), password.value);
           currentUser = res.user;
           authMeta = { has_users: true, has_legacy_data: false };
@@ -2076,6 +2107,8 @@ function authView(initialMode) {
     h('label', { for: 'auth-user' }, 'Username'), username,
     mode === 'register' ? h('label', { for: 'auth-name' }, 'Display name') : null,
     mode === 'register' ? displayName : null,
+    mode === 'register' ? h('label', { for: 'auth-lang' }, 'Show meanings and answers in') : null,
+    mode === 'register' ? lang : null,
     h('label', { for: 'auth-pass' }, mode === 'register' ? 'Password (at least 6 characters)' : 'Password'), password,
     errorBox,
     submitBtn);
@@ -2169,8 +2202,7 @@ setUnauthorizedHandler(() => {
   if (currentUser) signOut(false);
 });
 guard(async () => {
-  let me;
-  [course, me] = await Promise.all([api.course(), api.me()]);
+  const me = await api.me();
   authMeta = { has_users: me.has_users, has_legacy_data: me.has_legacy_data };
   currentUser = me.user;
   window.addEventListener('hashchange', route);

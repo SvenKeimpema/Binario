@@ -54,6 +54,16 @@ def test_grammar_markup_is_balanced():
             assert line.replace("**", "").count("*") % 2 == 0, line
 
 
+def test_everything_is_translated_into_dutch():
+    for level in course.LEVELS:
+        english = course.parse((course.CONTENT / f"{level}.txt").read_text(encoding="utf-8"), level)
+        italian = {i["it"] for u in english for i in u["words"] + u["phrases"]}
+        italian |= {f"{d['before']}[{d['answer']}]{d['after']}" for u in english for d in u["drills"]}
+        assert set(course._translations("nl", level)) == italian
+    assert course.units("nl")[0]["words"][1] == {"it": "buongiorno", "en": "goedemorgen, goedendag"}
+    assert course.units()[0]["words"][1]["en"] == "good morning, good day"
+
+
 def test_bad_content_is_reported():
     with pytest.raises(ValueError, match="exactly one"):
         course._drill("Io sono qui = I am here")
@@ -198,6 +208,55 @@ def test_other_sites_cannot_use_the_server():
 def test_settings_are_validated():
     assert client.post("/api/settings", json={"voice": "nope"}).status_code == 422
     assert client.post("/api/settings", json={"speed": 0.8}).json()["speed"] == 0.8
+
+
+def test_choosing_dutch():
+    c = TestClient(app, base_url="http://localhost")
+    account = {"username": "joost", "password": "secret123"}
+    assert c.post("/api/auth/register", json=account | {"lang": "fr"}).status_code == 422
+    assert c.post("/api/auth/register", json=account | {"lang": "nl"}).status_code == 200
+    assert c.get("/api/state").json()["settings"]["lang"] == "nl"
+    assert c.get("/api/course?lang=nl").json()["units"][0]["drills"][0]["en"] == "Ik kom uit Milaan."
+
+    def meanings():
+        return {w["it"]: w["en"] for w in c.get("/api/state").json()["cards"]}
+
+    # Switching translates course words, but not what the learner wrote.
+    words = [{"it": "il gatto", "en": "kat"}, {"it": "il cane", "en": "hondje"}, {"it": "boh", "en": "geen idee"}]
+    c.post("/api/cards", json={"words": words})
+    c.post("/api/settings", json={"lang": "en"})
+    assert meanings() == {"il gatto": "cat", "il cane": "hondje", "boh": "geen idee"}
+    c.post("/api/settings", json={"lang": "nl"})
+    assert meanings()["il gatto"] == "kat"
+
+    # An English backup from before this setting existed ends up in Dutch too.
+    backup = {"version": 1, "cards": [{"it": "il pane", "en": "bread"}], "settings": {}}
+    assert c.post("/api/backup/restore", json={"backup": backup}).status_code == 200
+    assert meanings()["il pane"] == "brood"
+    backup["settings"] = {"lang": "xx"}
+    assert c.post("/api/backup/restore", json={"backup": backup}).status_code == 422
+
+
+def test_the_ai_answers_in_dutch(monkeypatch):
+    import asyncio
+
+    from app import tutor
+
+    seen = []
+
+    async def fake(model, system, prompt, schema, temperature=0.2):
+        seen.append(system)
+        pair = {"it": "il gatto ", "nl": "kat"}
+        return pair | {"words": [pair], "hints": [pair], "corrected": "Vado in Roma", "has_errors": False, "notes": []}
+
+    monkeypatch.setattr(tutor, "_json", fake)
+    kat = {"it": "il gatto", "en": "kat"}
+    assert asyncio.run(tutor.lookup("m", "gatto", "", "nl")) == kat
+    assert asyncio.run(tutor.translate("m", "il gatto", "nl")) == "kat"
+    assert asyncio.run(tutor.more_words("m", course.units()[0], [], set(), "nl")) == [kat]
+    assert asyncio.run(tutor.reply_hints("m", "a1", "", [], "nl")) == [kat]
+    assert "steden" in asyncio.run(tutor.feedback("m", "Vado in Roma", "", "nl"))["notes"][0]["why"]
+    assert all("Dutch" in system for system in seen)
 
 
 def test_missing_ollama_gives_a_clear_message():

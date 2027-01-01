@@ -1,10 +1,11 @@
 // Wrong answers that are close in meaning to the right one. No DOM in here.
+import { GROUPS_NL } from './similar-nl.js';
 import { shuffle } from './text.js';
 
 // One group per line, meanings split by " | ". Course meanings are written exactly as in content/*.txt;
 // the others are there only as wrong answers. Never group two meanings that could both be right for one
 // Italian word. A word may be in several groups: its wrong answers come from all of them.
-const GROUPS = `
+const GROUPS_EN = `
 good morning, good day | good evening | good night | goodbye | see you tomorrow
 hi, bye | thank you, thanks | please | sorry, excuse me | nice to meet you
 you're welcome | thank you, thanks | sorry, excuse me | nice to meet you
@@ -410,7 +411,14 @@ to be wrong | to be right | to be lucky | to be in a hurry
 wrong | right, fair | strange | difficult
 nice, likeable | unpleasant, unfriendly | shy | serious
 jealous | angry | proud | selfish
-`.trim().split('\n').map((line) => line.split(' | '));
+`;
+
+const parse = (groups) => groups.trim().split('\n').map((line) => line.split(' | '));
+const BY_LANGUAGE = { en: parse(GROUPS_EN), nl: parse(GROUPS_NL) };
+let groups = BY_LANGUAGE.en;
+
+// The language the meanings are in. A meaning's text alone doesn't tell: "warm" is hot in Dutch.
+export const setMeaningLanguage = (lang) => { groups = BY_LANGUAGE[lang] ?? BY_LANGUAGE.en; };
 
 const plain = (text) => text.toLowerCase().replace(/\([^)]*\)/g, '').trim();
 // "to lose, to miss" is two meanings; an option that shares one with the answer could be right as well.
@@ -420,10 +428,10 @@ const clash = (a, b) => a === b || (plain(a) === plain(b) && !(a.includes('(') &
 const overlaps = (a, b) => senses(a).some((s) => senses(b).some((t) => clash(s, t)));
 
 export const relatedMeanings = (en) =>
-  [...new Set(GROUPS.filter((g) => g.includes(en)).flat())].filter((other) => !overlaps(en, other));
+  [...new Set(groups.filter((g) => g.includes(en)).flat())].filter((other) => !overlaps(en, other));
 
 // Phrases and saved words of the learner's own have no group: prefer options that look alike.
-const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'it', 'in']);
+const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'it', 'in', 'de', 'het', 'een', 'te', 'van']);
 const terms = (en) => plain(en).split(/[^\p{L}']+/u).filter((t) => t && !STOP.has(t));
 function likeness(a, b) {
   const want = new Set(terms(a));
@@ -436,14 +444,14 @@ const byLikeness = (word, pool) => shuffle(pool)
   .filter((w) => w.it !== word.it && !overlaps(w.en, word.en))
   .sort((a, b) => likeness(word.en, b.en) - likeness(word.en, a.en));
 
-// Wrong English answers for an Italian word or phrase.
+// Wrong meanings for an Italian word or phrase.
 export function similarMeanings(word, pool, count = 3) {
   const close = shuffle(relatedMeanings(word.en));
   const rest = byLikeness(word, pool).map((w) => w.en);
   return [...new Set([...close, ...rest])].slice(0, count);
 }
 
-// Wrong Italian answers for an English meaning: only words the pool can supply.
+// Wrong Italian answers for a meaning: only words the pool can supply.
 export function similarItalian(word, pool, count = 3) {
   const related = new Set(relatedMeanings(word.en));
   const rest = byLikeness(word, pool);
