@@ -2,7 +2,7 @@
 
 An Italian tutor that runs entirely on this computer, from A1 to B2.
 
-**Start:** double-click `Start Binario.bat`. It opens http://localhost:8420. Close the window to stop.
+**Start:** double-click `Start Binario.bat`. It opens http://localhost. Close the window to stop.
 
 ## What's in it
 

@@ -21,7 +21,7 @@ from .store import DuplicateCardError, Store
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("ITALIAN_HOST", "127.0.0.1")
-PORT = int(os.environ.get("ITALIAN_PORT") or os.environ.get("PORT") or "8420")
+PORT = int(os.environ.get("ITALIAN_PORT") or os.environ.get("PORT") or "80")
 ALLOWED_HOSTS = {
     h.strip().lower()
     for h in os.environ.get("ITALIAN_ALLOWED_HOSTS", "").split(",")
@@ -479,7 +479,7 @@ def main() -> None:
 
     import uvicorn
 
-    url = f"http://localhost:{PORT}"
+    url = "http://localhost" if PORT == 80 else f"http://localhost:{PORT}"
     print(f"Binario is running at {url}. Close this window to stop it.")
     if "--open" in sys.argv:
         threading.Timer(1.5, webbrowser.open, [url]).start()
